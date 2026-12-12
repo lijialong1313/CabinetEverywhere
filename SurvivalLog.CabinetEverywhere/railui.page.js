@@ -3618,7 +3618,49 @@
     /* T9 wrapRelay 只为 rail 的 active 跟随服务；v1.8.3 原生页无 rail——不包装
        （防 followActive 把本页 active 渲染进他帧残留 rail） */
     if (!(SCENES[f.key] && SCENES[f.key].native)) wrapRelay(f);
+    else wrapNativeDedupe(f);
     return true;
+  }
+  /* 原生背包页消息去重（作者实报 2026-12-12「带购物袋右键搬运还是卡」实机 trace 定责）：
+     官方页每条 InfoA 都重解析 aTabsJson、每条 InfoB 都重解析 tagRuleJson/tagRuleTextJson/
+     tagLibJson——内容没变也是新数组，触发它自己的 applyViewportFit（整页重算×2：脚边横排
+     place() 在官方写完临时 zoom 后再读一次）+ 本 mod 对齐跟校 4 轮。一次右键=背包信息、柜子信息
+     各一轮≈12 次整页重算，实机单次右键≈620ms 才恢复（Unity 侧仅 43ms）。去掉「与上次放行时
+     逐字相同」的这些字段=官方那段状态不变=重新适配可跳过；内容真变了（切柜/新页签/改标签规则，
+     tagRuleSeq 变=刚改过规则的回执）照常放行并记账。只删这几个字段、其余消息不碰，异常恒放行。 */
+  function wrapNativeDedupe(f) {
+    try {
+      var win = f.el.contentWindow;
+      if (!win || win.__cerDedupe) return;
+      var prev = win.postMessage, last = {};
+      win.__cerDedupe = last;
+      win.postMessage = function (msg) {
+        try {
+          /* Root 转发时 data 是 JSON **字符串**（parseProtocol 原样透传 jsonData）——先解析，删过字段再
+             序列化回去；对象形态（harness 直投）同样支持。2026-12-12 首版只认对象=实机零生效 */
+          var d = msg && msg.data, asStr = typeof d === 'string', cut = false;
+          if (asStr) { try { d = JSON.parse(d); } catch (e) { d = null; } }
+          if (!d || typeof d !== 'object') return prev.apply(this, arguments);
+          if (msg.type === 'WebUI_Backpack_InfoAMsg') {
+            if (d.aTabsJson !== undefined) {
+              if (d.aTabsJson === last.tabs) { delete d.aTabsJson; cut = true; } else last.tabs = d.aTabsJson;
+            }
+          } else if (msg.type === 'WebUI_Backpack_InfoBMsg') {
+            var ack = d.tagRuleSeq !== undefined && d.tagRuleSeq !== last.seq; /* 新序号=刚改过标签规则的回执，照常放行 */
+            for (var k in { tagRuleJson: 1, tagRuleTextJson: 1, tagLibJson: 1 }) {
+              if (d[k] === undefined || ack) continue;
+              if (d[k] === last[k]) { delete d[k]; cut = true; } else last[k] = d[k];
+            }
+            if (ack) { /* 放行的这次要记账 */
+              last.seq = d.tagRuleSeq;
+              for (var k2 in { tagRuleJson: 1, tagRuleTextJson: 1, tagLibJson: 1 }) if (d[k2] !== undefined) last[k2] = d[k2];
+            }
+          }
+          if (cut && asStr) msg.data = JSON.stringify(d);
+        } catch (e) { }
+        return prev.apply(this, arguments);
+      };
+    } catch (e) { }
   }
   /* 宿主复活判定（统一出口）：默认=resolveHost 命中即「宿主在」（「替换即消亡」前提，
      SCENES 表头注释）。rack 特判：作用域容器继承 id=rackSystem（官方 scoped 查询/fit 测量
@@ -4011,17 +4053,96 @@
       if (!aPanel || !aWrap || !aGrid) return 0;
       var rowsA = +su.bagA.gridRows;
       if (!(rowsA > 0)) return 0;
-      var CELL = Math.round((parseFloat(aGrid.style.height) || 0) / rowsA) || 56;
-      var capPx = parseFloat((doc.defaultView && doc.defaultView.getComputedStyle(aWrap) || {}).maxHeight);
-      var capRows = (isFinite(capPx) && capPx > 0) ? Math.floor(capPx / CELL) : Infinity;
-      var maxRows = rowsA;
-      for (var j = 0; j < aTabs.length; j++) { var r = +(aTabs[j] && aTabs[j].rows) || 0; if (r > maxRows) maxRows = r; }
-      var extra = Math.max(0, Math.min(maxRows, capRows) - Math.min(rowsA, capRows)) * CELL;
+      var rowsB = +((su.bagB && su.bagB.gridRows) || 0);
+      var bPanel0 = bSlot && bSlot.querySelector('.bag-panel');
+      var app3 = doc.getElementById('app');
+      var win = doc.defaultView;
+      var tabSig = '', maxRows = rowsA;
+      for (var j = 0; j < aTabs.length; j++) {
+        var r = +(aTabs[j] && aTabs[j].rows) || 0, tc = +((aTabs[j] && aTabs[j].cols)) || 0;
+        tabSig += tc + 'x' + r + ',';
+        if (r > maxRows) maxRows = r;
+      }
+      /* 重新适配快路（作者实报 2026-12-12「背包切购物袋页签卡顿」；复刻 trace：切页签=一轮真正的官方重新
+         适配，旧实现 mod 侧整页重算 5 次≈110ms）。右键搬运已由消息去重不再触发重新适配，这条路现在主要
+         服务切页签/换柜/改窗口。gate 随文档常驻：
+         · refit 判定：槽位/面板/#app 的内联样式串（styleOf）自上一轮写完后被改=官方 syncSlotHeight 重写。
+         · 等官方先适配：页签/行数已变而官方还没重写样式（Vue 自绘格区先触发本 tick）的那一轮不做事。
+           实机 trace（2026-12-12）：那一轮在旧 zoom 下量新格区、还多做一次 zoom 清零复测，每次切页签白费
+           2 次整页重算。最多等 400ms，官方迟迟不适配再按常规处理。
+         · 回放缓存：同一组输入重现（来回切同一页签）直接写回上次收敛的解，零量测——复刻实测 mod 侧整页
+           重算 2 次→1 次（剩的是省不掉的终态那次）。键=真实输入：页签行列/当前页/双侧行数/视口/格区上限/
+           柜子滚动量（⓪ 的剥离量随柜子滚动变）。不用官方写的内联样式串和背包滚动量：复刻里能命中、实机
+           从不命中（切换瞬间两者都可能是过渡值）。键里的布局读只在已有缓存时做（读 scrolling 会强制布局）。
+         · 回放的 zoom 只对应记解时的容器尺寸：收敛时容器尺寸变了（面板/工具栏内容变了）就按稳定态复测
+           一次（内联样式键本来兼管这道防线，换成真实输入键后由它接手）。
+         · 基准复位：页面收敛过的真重新适配 → 先把 zoom 复位到官方量测基准再读。面板高在官方临时 zoom 下
+           取整失真（720 读成 731），旧实现先按错的写、下一轮再改回=多两轮整页重算；复位后 ⓪①② 都在
+           基准下量写，再直接量终容器定 zoom（② 在基准 zoom 下量等价于在终 zoom 下量：zoom 等比缩放），
+           省掉「清零→量→写回」那一回。② 之后再定 zoom=与原实现同口径（原实现在全部写完后量），zoom 串
+           逐字不变。
+         · 延迟确认收敛（见函数尾）：官方 toolbar 在物品变化后高度会抖约 150ms（34→38→36→34，复刻
+           探针实测），紧跟的校验轮会追着中间态写。 */
+      var bw0 = bPanel0 && bPanel0.querySelector('.grid-wrapper');
+      var gate = doc.__srnTabG || (doc.__srnTabG = { sig: '', selfStyle: '', rawLast: '', cache: [], ctH: 0, lw: 0, timer: 0, settled: true, a: null, p: null, b: null, rowsKey: '', rowsAt: 0, zCt: '' });
+      var nowT = function () { return win ? win.performance.now() : 0; };
+      var styleOf = function () {
+        return aSlot.style.cssText + '\u0001' + aPanel.style.cssText + '\u0001' + (bSlot ? bSlot.style.cssText : '') + '\u0001' + (app3 ? app3.style.cssText : '');
+      };
+      var same = gate.a === aSlot && gate.p === aPanel && gate.b === bSlot;
+      /* 自上一轮写完以来有人（官方）改了槽位/面板/zoom 的内联样式。只看内联样式、不含行数页签：Vue 自绘格区
+         会先触发 mod 装配路径的一轮 tick（早于官方重新适配），那一轮不是重新适配 */
+      var refit = styleOf() !== gate.selfStyle;
+      var key = '', out = null, ci = 0;
+      /* 等官方先适配（见函数头）：页签/行数变了而样式没被重写=官方的适配还没来 */
+      var rowsNow = tabSig + '\u0001' + su.curATab + '\u0001' + rowsA + '\u0001' + rowsB;
+      if (!refit && same && gate.settled && gate.rowsKey && rowsNow !== gate.rowsKey) {
+        if (!gate.rowsAt) gate.rowsAt = nowT();
+        if (nowT() - gate.rowsAt < 400) return 0;
+      }
+      var vpS = win ? win.innerWidth + 'x' + win.innerHeight : '';
+      var keyOf = function () {
+        return [rowsNow, vpS, (win && win.getComputedStyle(aWrap) || {}).maxHeight, bw0 ? bw0.scrollTop : 0].join('\u0002');
+      };
+      if (refit && same && gate.cache.length) {
+        key = keyOf();
+        for (ci = 0; ci < gate.cache.length; ci++) if (gate.cache[ci][0] === key) break;
+        if (ci < gate.cache.length) { /* 回放 */
+          out = gate.cache[ci][1];
+          aSlot.style.marginTop = out[0]; aSlot.style.height = out[1]; aPanel.style.top = out[2];
+          if (bSlot) bSlot.style.marginTop = out[3];
+          if (app3) app3.style.zoom = out[4];
+          aSlot.__srAMt = out[0] || '';
+          gate.zCt = out[5]; /* 回放的 zoom 只对应记解时的容器尺寸：收敛时核对（见函数尾） */
+          gate.rawLast = key; gate.selfStyle = styleOf(); gate.settled = false; gate.lw = nowT(); NB_TAB_W.writes += 1;
+          return 1;
+        }
+      }
+      var prevZ = app3 ? app3.style.zoom : '', zSettled = false, zDone = false;
+      if (refit && same && app3 && win) { app3.style.zoom = ''; zSettled = true; } /* 回到官方量测基准再读 */
       var ph = aPanel.offsetHeight;
-      if (!ph) return 0;
+      if (!ph) { if (zSettled) app3.style.zoom = prevZ; return 0; }
+      if (refit && same) { gate.rawLast = key || keyOf(); gate.rowsAt = 0; gate.zCt = ''; }
+      /* 输入门（作者实报 2026-12-12「整理物资右键搬运卡——背包侧带购物车页签才卡」）：一轮跟校=
+         读写交错+zoom 清零复测，最多 5 次强制整页样式重算+重排；旧实现每 500ms 扫描与官方每次
+         重写样式都无条件跑满 3 轮（右键一件≈26 次、界面静止也每拍 2 次；页签<2 时上方早退=不卡，
+         与「清空购物袋后不卡」吻合）。门=输入签名：页签行列/双侧行数/A 槽·A 面板·B 槽·#app 内联
+         样式串/视口尺寸/容器与双面板量得尺寸/元素身份——尺寸读在页面干净时零成本，覆盖「内联
+         样式没变但面板尺寸变了」（mod 钮补挂等）。上一轮已收敛（零写）且签名未变 → 零写早退；
+         有写的一轮标「未收敛」，下一轮必再校（②相对量/zoom 收敛语义不变）。 */
+      var ctH = ct.offsetHeight, ctW = ct.offsetWidth, ctS = ctW + 'x' + ctH;
+      var sig = [tabSig, rowsA, rowsB, aSlot.style.cssText, aPanel.style.cssText, bSlot ? bSlot.style.cssText : '',
+        app3 ? app3.style.cssText : '', win ? win.innerWidth + 'x' + win.innerHeight : '',
+        ctW, ctH, ph, aPanel.offsetWidth,
+        bPanel0 ? bPanel0.offsetWidth + 'x' + bPanel0.offsetHeight : ''].join('\u0001');
+      var entered = gate.settled; /* true=因输入变化进来的首轮（官方重适配/换元素/量得尺寸变） */
+      if (entered && sig === gate.sig && gate.a === aSlot && gate.p === aPanel && gate.b === bSlot) return 0;
+      var CELL = Math.round((parseFloat(aGrid.style.height) || 0) / rowsA) || 56;
+      var capPx = parseFloat((win && win.getComputedStyle(aWrap) || {}).maxHeight);
+      var capRows = (isFinite(capPx) && capPx > 0) ? Math.floor(capPx / CELL) : Infinity;
+      var extra = Math.max(0, Math.min(maxRows, capRows) - Math.min(rowsA, capRows)) * CELL;
       var writes = 0;
-      var appZ = doc.getElementById('app');
-      var zm = (appZ && parseFloat(appZ.style.zoom)) || 1;
+      var zm = zSettled ? 1 : ((app3 && parseFloat(app3.style.zoom)) || 1); /* 基准复位后 rect 即布局像素 */
       /* ⓪ A marginTop 滚动偏移剥离（作者实报 2026-11-11「右键转移物品后背包和柜子都变得很小」）：
          官方 syncSlotHeight 的 gridMid 读 .grid-container rect——在壳 cap（NATIVE_BP_CSS 560px
          滚动层）内 rect 随 scrollTop 上移 ⇒ delta 被注入滚动量；refit（转移后 canTag/规则片/
@@ -4033,21 +4154,22 @@
          不做无滚动几何重推——官方 delta 依赖其 panel.top=maxRows 居中体制（跨页签 A 内容中点
          恒定=mt 稳定的根基），① 已把 panel.top 改钳后口径，重推会在高袋页签间跳 mt（tab-align
          harness P1 实锤 A 117px/zoom 跳变）。记忆门=幂等：本 tick 剥过/官方未重写=零动作；
-         scrollTop=0 时剥离量 0=逐字坍缩回官方原值零扰动。B 侧滚动（sB>0）使官方 delta 偏小、
-         max(0,·) 夹掉的部分无法还原=维持官方原值不放大（罕见路，与旧行为一致）。 */
+         scrollTop=0 时剥离量 0=逐字坍缩回官方原值零扰动。
+         只减 A 自身滚动（2026-12-12 实机「界面变形」：旧式减的是 aScroll−bScroll，柜子滚过隐藏行
+         偏差(≈(rowsB−capRows)·CELL/2，100 行柜≈1960px≈35 行)后，官方值已被夹到 0 或被早退清空，
+         剥离一旦触发就把柜子的滚动量加回 A.mt=sB−1960（实机 A.mt=254px/B.mt=255px/zoom 0.94→0.86
+         双侧下移整页缩小）；柜子侧滚动只会把官方 delta 压小或夹到 0，不还原。 */
       if (bSlot) {
-        var bPanel0 = bSlot.querySelector('.bag-panel');
         var bWrap0 = bPanel0 && bPanel0.querySelector('.grid-wrapper');
         if (bPanel0 && bWrap0) {
           var curAMt = aSlot.style.marginTop || '';
           if (curAMt !== aSlot.__srAMt) { /* 官方（重）写沿：仅此拍剥离一次 */
-            var bias = aWrap.scrollTop - bWrap0.scrollTop;
+            var bias = aWrap.scrollTop; /* 只剥 A 自身滚动，不加减柜子侧（见上） */
             /* 隐藏行剥离（玩家实报 2026-12-12「整理物资界面下移和缩小」）：官方 delta 按**全部内容**
                中点算，格区被 560 钳后柜子看不见的行不再占位 ⇒ 柜子行数 > 背包侧最大页签行数时
                A（经②再带 B）被顶下 (rowsB−maxRows)×CELL/2、容器等量变高 ⇒ 整页缩小（harness 实测
                背包 30/柜 100：A.mt=1922px/zoom 0.317 双面板沉底）。在滚动偏移之外再减
                (柜隐藏行−最大页签隐藏行)/2；**只减不增**（官方写 0 或柜更矮时保持原值）。 */
-            var rowsB = +((su.bagB && su.bagB.gridRows) || 0);
             var hidB = (rowsB > capRows ? rowsB - capRows : 0) * CELL;
             var hidMax = (maxRows > capRows ? maxRows - capRows : 0) * CELL;
             var hiddenBias = (hidB - hidMax) / 2;
@@ -4062,8 +4184,8 @@
         }
       }
       /* ① 预留/居中（钳后口径；官方值同=零写） */
-      var wantH = ph + extra;
-      if (Math.abs((parseFloat(aSlot.style.height) || 0) - wantH) > 0.5) { aSlot.style.height = wantH + 'px'; writes++; }
+      var wantH = ph + extra, bigH = false, rezoom = false;
+      if (Math.abs((parseFloat(aSlot.style.height) || 0) - wantH) > 0.5) { bigH = Math.abs((parseFloat(aSlot.style.height) || 0) - wantH) > 6; aSlot.style.height = wantH + 'px'; writes++; }
       var wantT = extra / 2;
       if (Math.abs((parseFloat(aPanel.style.top) || 0) - wantT) > 0.5) { aPanel.style.top = wantT + 'px'; writes++; }
       /* ② B 可见窗口对齐（相对量：官方写什么 marginTop 都能叠校到位；zm 已在 ⓪ 前取） */
@@ -4078,26 +4200,69 @@
             var d = ((br.top + br.bottom) - (ar.top + ar.bottom)) / 2 / zm;
             if (Math.abs(d) > 0.5) {
               var curM = parseFloat(bSlot.style.marginTop) || 0;
+              /* 容器高会不会变：B 新外沿底 vs 其余各列底边（变化 >6px 才值得复测 zoom） */
+              var ctb = ct.getBoundingClientRect().bottom, mo = -1e9;
+              for (var ck = ct.firstElementChild; ck; ck = ck.nextElementElement) if (ck !== bSlot) { var cb = ck.getBoundingClientRect().bottom; if (cb > mo) mo = cb; }
+              if (Math.abs(Math.max(mo, bSlot.getBoundingClientRect().bottom - d * zm) - ctb) > 6) rezoom = true;
               bSlot.style.marginTop = (Math.round((curM - d) * 10) / 10) + 'px';
               writes++;
             }
           }
         }
       }
-      /* ③ zoom 复测（官方清零态同基准量；k=1 → ''=官方不写口径） */
-      var app3 = doc.getElementById('app');
-      var win = doc.defaultView;
-      if (app3 && win && ct.offsetWidth && ct.offsetHeight) {
-        var prevZ = app3.style.zoom || '';
-        app3.style.zoom = '';
-        var k = Math.min(1, (win.innerWidth - 24) / ct.offsetWidth, (win.innerHeight - 24) / ct.offsetHeight);
-        var wantZ = k < 1 ? String(Math.round(k * 10000) / 10000) : '';
-        app3.style.zoom = wantZ;
-        if (prevZ !== wantZ) writes++;
+      if (zSettled) { /* ⓪①② 都写完、页面仍在基准 zoom：直接量终容器定终 zoom（增量读，不触发整页重算） */
+        var cwA = ct.offsetWidth, chA = ct.offsetHeight;
+        var kA = (cwA && chA) ? Math.min(1, (win.innerWidth - 24) / cwA, (win.innerHeight - 24) / chA) : 1;
+        var wantZA = kA < 1 ? String(Math.round(kA * 10000) / 10000) : '';
+        app3.style.zoom = (cwA && chA) ? wantZA : prevZ;
+        zSettled = false; zDone = true;
+        if (app3.style.zoom !== prevZ) writes++;
       }
+      /* ③ zoom 复测（官方清零态同基准量；k=1 → ''=官方不写口径）。只在容器尺寸真可能变了时才复测：
+         本轮 A 高大改（>6px）/ ② 的 B 外沿会改变容器高（>6px）/ 收敛后量得容器高变了 / 尚未收敛过的
+         重新适配（开界面那几轮；收敛过的真重新适配已在基准下定过 zoom=zDone，不再清零）。收敛校验轮的
+         小修正（工具栏抖动 ±4px、B 亚像素）不再触发——旧实现「本轮有写就复测」每轮都「清零→量→写回」
+         （两次全页样式重算+收尾留脏），是切页签多算两轮的来源。 */
+      var zoomRe = function (keep) { /* 清零→按官方同式量→写回；keep=记下这个 zoom 对应的终容器尺寸 */
+        var pz = app3.style.zoom || '';
+        app3.style.zoom = '';
+        var cw = ct.offsetWidth, ch2 = ct.offsetHeight;
+        var k = (cw && ch2) ? Math.min(1, (win.innerWidth - 24) / cw, (win.innerHeight - 24) / ch2) : 1;
+        app3.style.zoom = (cw && ch2) ? (k < 1 ? String(Math.round(k * 10000) / 10000) : '') : pz;
+        if (keep) gate.zCt = ct.offsetWidth + 'x' + ct.offsetHeight;
+        return app3.style.zoom !== pz;
+      };
+      if (app3 && win && (bigH || rezoom || (entered && !zDone && Math.abs(ctH - gate.ctH) > 6) || (refit && !zDone))) {
+        if (zoomRe()) writes++;
+      }
+      /* 收敛判定：有写=未收敛，下一轮必再校；零写但要等停写满 150ms 才算收敛（官方工具栏高度抖动期
+         内量到的面板高不稳，此时记解会把抖动态写进回放缓存），到点由定时器补一轮确认；收敛时记下
+         输入签名与容器高，并把本次重新适配的解写进回放缓存。 */
+      gate.selfStyle = styleOf();
       NB_TAB_W.writes += writes;
-      return writes;
-    } catch (e) { return 0; }
+      if (writes > 0) { gate.settled = false; gate.lw = nowT(); return writes; }
+      if (nowT() - gate.lw < 150) { /* 刚写过：官方工具栏高度还在抖，等停了再确认收敛 */
+        gate.settled = false;
+        if (!gate.timer) gate.timer = win.setTimeout(function () { gate.timer = 0; try { nbTabAlignTick(doc); } catch (e) { } }, 150 - (nowT() - gate.lw));
+        return 0;
+      }
+      /* 回放来的 zoom 只对应记解时的容器尺寸：收敛时（停写满 150ms）容器尺寸变了=不再合身 → 按稳定态复测一次 */
+      if (gate.zCt && ctS !== gate.zCt && app3 && win && zoomRe(true)) {
+        NB_TAB_W.writes += 1; gate.selfStyle = styleOf(); gate.settled = false; gate.lw = nowT();
+        return 1;
+      }
+      gate.a = aSlot; gate.p = aPanel; gate.b = bSlot; gate.sig = sig; gate.ctH = ctH; gate.settled = true; gate.rowsKey = rowsNow; gate.rowsAt = 0; gate.zCt = ctS;
+      if (gate.rawLast) { /* 收敛即记解 */
+        key = gate.rawLast; gate.rawLast = '';
+        out = [aSlot.style.marginTop, aSlot.style.height, aPanel.style.top, bSlot ? bSlot.style.marginTop : '', app3 ? app3.style.zoom : '', ctS];
+        for (ci = 0; ci < gate.cache.length; ci++) if (gate.cache[ci][0] === key) { gate.cache.splice(ci, 1); break; }
+        gate.cache.push([key, out]); if (gate.cache.length > 12) gate.cache.shift();
+      }
+      return 0;
+    } catch (e) {
+      try { if (zSettled && app3) app3.style.zoom = prevZ; } catch (e2) { }
+      return 0;
+    }
   }
   function nbTabAlignSettle(doc) {
     try {
