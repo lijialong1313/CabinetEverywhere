@@ -98,6 +98,12 @@ if (Test-Path $srcCfg) {
     $txt = $txt -replace '(?m)^(EnableGlistDye\s*=\s).*$', '${1}true'
     $txt = $txt -replace '(?m)^(EnableGlistHeater\s*=\s).*$', '${1}true'
     $txt = $txt -replace '(?m)^(EnableGlistFuelGen\s*=\s).*$', '${1}true'
+    # 行数预设（作者定 2026-12-12：默认按最大发）——背包 30，其余柜子/抽屉/塑料袋/后备箱 100。
+    # 本机运行配置里的行数是实验值（复现用），不随包发出。
+    $txt = $txt -replace '(?m)^(BackpackHeight\s*=\s).*$', '${1}30'
+    $txt = $txt -replace '(?m)^(Height_\w+\s*=\s).*$', '${1}100'
+    $txt = $txt -replace '(?m)^(DrawerHeight\s*=\s).*$', '${1}100'
+    $txt = [regex]::Replace($txt, '(?m)^(UncommonHeights\s*=\s)(.*)$', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Groups[1].Value + ((@($m.Groups[2].Value -split ',' | Where-Object { $_ -match '\S' } | ForEach-Object { ($_ -split ':')[0] + ':100' })) -join ',') })
     [System.IO.File]::WriteAllText($dstCfg, $txt, (New-Object System.Text.UTF8Encoding($false)))
 } else {
     Write-Host 'note: runtime cfg not found - packaging without preset cfg'
