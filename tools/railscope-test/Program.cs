@@ -89,6 +89,12 @@ bool Seq(List<long> a, params long[] e) { return a.Count == e.Length && Enumerab
     Ok(!RailGlistRule.Keep("BrewPanel", false, false, 0, 30f, false), "g11_酿酒桶不可酿滤掉");
     Ok(!RailGlistRule.Keep("BrewPanel", false, false, 0, 0f, true), "g12_酿酒桶可酿无值滤掉");
     Ok(RailGlistRule.Keep("Cooking", false, false, 0, 0f, false), "g13_非列表页恒保留");
+    Ok(RailGlistRule.ReactorRadiationOf(26010) == 72000
+       && RailGlistRule.ReactorRadiationOf(26009) == 24000
+       && RailGlistRule.ReactorRadiationOf(26008) == 8000
+       && RailGlistRule.ReactorRadiationOf(26010) > RailGlistRule.ReactorRadiationOf(26009)
+       && RailGlistRule.ReactorRadiationOf(26009) > RailGlistRule.ReactorRadiationOf(26008)
+       && RailGlistRule.ReactorRadiationOf(20371) == 0, "g13b_核电站仅三种腐肉且按辐射值排序");
 }
 {
     var d = RailGlistRule.BasketAllowedCats("dying", new int[] { 7, 8 }, 5);

@@ -638,10 +638,19 @@ internal static class RailCommands
         if (src == null && c.Owner == RailGround.OwnerId) src = RailGround.FindItem(c.Item); // 地面源：物品不在 OwnerCache，按行 id 反查 DropItem.Item（批改 2026-11-12）
         if (src == null) { RailData.MarkFeedFail("noitem"); return; }
 
-        // ① burnable 权威校验（dump @40395 Config_Item.Burnable）
+        // ① burnable 权威校验（核电站仅收三种腐肉；其余按 dump @40395 Config_Item.Burnable）
         int cfgId = 0; try { cfgId = src.ItemConfigId; } catch { }
-        var ic = ItemCfg(cfgId);
-        bool burnable = false; try { burnable = ic != null && ic.Burnable; } catch { }
+        bool isReactor = RailData.ActivePage() == "FuelGenerator" && RailData.IsReactorFuelGen();
+        bool burnable = false;
+        if (isReactor)
+        {
+            burnable = RailGlistRule.ReactorRadiationOf(cfgId) > 0;
+        }
+        else
+        {
+            var ic = ItemCfg(cfgId);
+            try { burnable = ic != null && ic.Burnable; } catch { }
+        }
         if (!burnable) { RailData.MarkFeedFail("notfuel"); return; }
 
         // ② 燃料槽容量权威校验（bagtabs 族按页取 state 直读；读不到=放行交官方 Reducer 兜底）

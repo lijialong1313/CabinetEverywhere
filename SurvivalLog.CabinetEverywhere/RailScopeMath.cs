@@ -74,6 +74,17 @@ internal static class RailScope
 /// 或 s1&gt;0、可酿=CanBrew 且 s1&gt;0。吊栏按需求状态类别（JS GLB_NOWISH_CATS 八类同源）。</summary>
 internal static class RailGlistRule
 {
+    public const int NuclearReactorId = 99008;
+
+    /// <summary>核电站（RedAlertTowers 电气 ID 99008）专用辐射值表：只认三种腐肉，其余为 0。</summary>
+    public static int ReactorRadiationOf(int cfgId) => cfgId switch
+    {
+        26008 => 8000,   // 腐肉条
+        26009 => 24000,  // 腐肉块
+        26010 => 72000,  // 腐肉排
+        _ => 0,
+    };
+
     /// <summary>五列表页行保留判定。page=场景键；preyKind=0/1/2（RatPreyKind 同值域）；
     /// s1=饱腹排序值（RailSortMath.Stats[0]，无=0）。</summary>
     public static bool Keep(string page, bool burnable, bool hasPig, int preyKind, float s1, bool canBrew)

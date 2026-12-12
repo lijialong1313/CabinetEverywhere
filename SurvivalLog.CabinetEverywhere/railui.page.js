@@ -4960,6 +4960,7 @@
     RatCage: { target: '食物仓', badge: 'sat', feed: 'click', retireSort: 1 },
     BrewPanel: { target: '酿酒桶', badge: 'brew', feed: 'click', retireSort: 1 }
   };
+  function isReactorFuel(key) { return key === 'FuelGenerator' && !!(store.ctx && store.ctx.fuelMode === 'reactor'); }
   /* rat-brew 品质档（brew 页角标/悬停用；色=spec §4 定稿三色，饱和度调高一档非官方原色） */
   var GLB_TIER_TXT = ['劣质', '普通', '烈性'];
   var GLB_TIER_C = ['#7fe05a', '#ffc93c', '#ff7086'];
@@ -4994,7 +4995,7 @@
     });
     return list;
   }
-  var GL_MEMO = { rev: -1, page: '', out: {} }; /* 终审 M5：聚合按 (rev,page) 记忆——巡帧/观察器/悬停多次调用免重算（渲染签名守卫外的算力面） */
+  var GL_MEMO = { rev: -1, page: '', fuelMode: '', out: {} }; /* 终审 M5：聚合按 (rev,page,fuelMode) 记忆——巡帧/观察器/悬停多次调用免重算（渲染签名守卫外的算力面） */
   function glistSigOf(r) { /* 随机词条签名=契约行尾 attrSig（**原始 InstanceVD**，C# RailData v1.9.0 三追）——
      剥使用次数/滋养/保鲜一切瞬态：s 值乘了 UseTimes（随吃递减）当键=吃一口裂一行；无实例掷值
      （包装食品/燃料/材料）="" 同名全并。旧夹具 9-15 列行无此列=空串同形。 */
@@ -5021,7 +5022,8 @@
   function glistAggregate(sceneKey) {
     var D = GLIST[sceneKey];
     if (!D) return { rows: [], hiddenCount: 0, truncated: false };
-    if (GL_MEMO.rev === store.rev && GL_MEMO.page === (store.ctx && store.ctx.page) && GL_MEMO.out[sceneKey]) return GL_MEMO.out[sceneKey];
+    var fm = (store.ctx && store.ctx.fuelMode) || '';
+    if (GL_MEMO.rev === store.rev && GL_MEMO.page === (store.ctx && store.ctx.page) && GL_MEMO.fuelMode === fm && GL_MEMO.out[sceneKey]) return GL_MEMO.out[sceneKey];
     var order = ['bag'], i, k;
     for (i = 0; i < store.ctn.length; i++) order.push(String(store.ctn[i].id));
     var groups = [], byKey = {};
@@ -5103,7 +5105,7 @@
     var truncated = false;
     if (rows.length > GLIST_MAX_ROWS) { rows = rows.slice(0, GLIST_MAX_ROWS); truncated = true; }
     var out = { rows: rows, hiddenCount: hidden, truncated: truncated };
-    if (GL_MEMO.rev !== store.rev || GL_MEMO.page !== (store.ctx && store.ctx.page)) { GL_MEMO.rev = store.rev; GL_MEMO.page = store.ctx && store.ctx.page; GL_MEMO.out = {}; }
+    if (GL_MEMO.rev !== store.rev || GL_MEMO.page !== (store.ctx && store.ctx.page) || GL_MEMO.fuelMode !== fm) { GL_MEMO.rev = store.rev; GL_MEMO.page = store.ctx && store.ctx.page; GL_MEMO.fuelMode = fm; GL_MEMO.out = {}; }
     GL_MEMO.out[sceneKey] = out;
     return out;
   }
@@ -5317,6 +5319,7 @@
     /* rat-brew（spec §5.4）：品质文字只进悬停/详情（角标上禁文字=作者令）；brew 两行、sat 单行 */
     else if (GLIST[f.key].badge === 'sat') { lines.push('饱腹度：' + r.s1); } /* v2.2.5 直读 s1：猎物行无 badge（角标不画但悬停可看——猎物本身可食用） */
     else if (GLIST[f.key].badge === 'brew') { lines.push('饱腹度：' + r.badge.v); lines.push('预估品质：' + GLB_TIER_TXT[(r.badge && r.badge.tier) || 0] + '（心态密度三档）'); }
+    else if (isReactorFuel(f.key)) { lines.push('辐射值：' + r.badge.v); lines.push('类别：腐肉'); }
     else { lines.push('热值：' + r.badge.v); lines.push('类别：可燃物'); }
     return lines;
   }
@@ -5500,6 +5503,7 @@
      空板（dyePal=[]/缺席）=仅「全部」——容错不报错（Review Focus 5，染料批同款）。 */
   function glistChipsHtml(f) {
     if (GLIST[f.key].badge === 'heat') { /* 暖炉/发电机口径（spec §5.3）：固定筛选不可取消（lock）+常驻排序牌 */
+      if (isReactorFuel(f.key)) return '<span class="srg-chip on lock">☢ 仅腐肉</span><span class="srg-plaque">☢ 按辐射值 ↓</span>';
       return '<span class="srg-chip on lock">🔥 仅可燃物</span><span class="srg-plaque">🔥 按热值 ↓</span>';
     }
     if (GLIST[f.key].badge === 'aid') return glistBasketChips(f); /* 篮子三态（basket spec §5.2） */
@@ -5559,6 +5563,7 @@
       var bico = (store.ctx && store.ctx.brewIco && store.ctx.brewIco[t]) ? '<img class="srg-bico" src="' + esc(store.ctx.brewIco[t]) + '" alt="" aria-hidden="true" draggable="false">' : '';
       return '<span class="srg-badge srg-brew" style="' + GLB_TIER_SHELL[t] + '">' + bico + r.badge.v + '</span>';
     }
+    if (isReactorFuel(key)) return '<span class="srg-badge srg-heat">☢ ' + r.badge.v + '</span>';
     return '<span class="srg-badge srg-heat">🔥 ' + r.badge.v + '</span>';
   }
   /* ---- 篮子救援 glist 三态 chips/排序（basket spec §5.2；作者裁定 2026-11-09：
@@ -5761,6 +5766,8 @@
     else if (f.key === 'RatCage' && GLCLR[f.key] === 'mouse' && rbFoot > 0) footR = '已按预设隐藏 ' + rbFoot + ' 种非猎物物品';
     else if (f.key === 'RatCage' && rbFoot > 0) footR = '已按预设隐藏 ' + rbFoot + ' 种非喂鼠食物';
     else if (f.key === 'Heater' && hiddenN > 0) footR = '非燃料 ' + hiddenN + ' 种已按场景预设隐藏';
+    else if (isReactorFuel(f.key) && hiddenN > 0) footR = '非腐肉 ' + hiddenN + ' 种已按场景预设隐藏';
+    else if (f.key === 'FuelGenerator' && hiddenN > 0) footR = '非燃料 ' + hiddenN + ' 种已按场景预设隐藏';
     else if (f.key === 'BrewPanel' && hiddenN > 0) footR = '已按预设隐藏 ' + hiddenN + ' 种不可酿物品';
     else if (hiddenN > 0) footR = '已按预设隐藏 ' + hiddenN + ' 种无色素物品';
     else footR = '';
@@ -6012,6 +6019,7 @@
             var bt = btOf(store.ctx.page);
             /* 篮子场景失败码走篮子口径文案（basket spec §5.1 四码；其余页原路） */
             if (store.ctx.basket) glistToast(FRAMES[fi], ({ full: '篮子满了，放不下了', forbid: '篮子不收这件', bagfull: '背包满了，先腾出空位', noitem: '物品已经不在了', nomove: '没能放进篮子' })[ff] || '转移失败');
+            else if (isReactorFuel(fk)) glistToast(FRAMES[fi], ff === 'full' ? '燃料槽已满' : (ff === 'notfuel' ? '仅接受腐肉' : (FG_FAIL_TEXT[ff] || '转移失败')));
             else glistToast(FRAMES[fi], ff === 'full' ? (bt ? bt.fullText : '料槽已满') : (FG_FAIL_TEXT[ff] || '转移失败'));
             store.ctx.feedFail = '';
             break;

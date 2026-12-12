@@ -341,6 +341,7 @@ internal static class RailData
     internal sealed class RowFilterCtx
     {
         public string Page;                 // 五页场景键，或 "basket"
+        public bool IsReactor;              // 核电站控制台（ElectricalFurnitureId == 99008）：只留三种腐肉
         public HashSet<int> BasketCats;     // basket：允许类别集（null=非 basket）
         public bool Drop;
         public HashSet<string> HiddenKinds;
@@ -371,7 +372,12 @@ internal static class RailData
                 HiddenKinds = hiddenKinds,
             };
         if (GlistOnOf(sc.Page))
-            return new RowFilterCtx { Page = sc.Page, HiddenKinds = hiddenKinds };
+            return new RowFilterCtx
+            {
+                Page = sc.Page,
+                IsReactor = sc.Page == "FuelGenerator" && IsReactorFuelGen(),
+                HiddenKinds = hiddenKinds,
+            };
         return null;
     }
 
@@ -475,6 +481,7 @@ internal static class RailData
         long cur = CurrentOwnerOf(sc);
         long sig = 17;
         sig = sig * 31 + (sc.Page != null ? sc.Page.GetHashCode() : 0);
+        sig = sig * 31 + (sc.Page == "FuelGenerator" && IsReactorFuelGen() ? 1 : 0);
         sig = sig * 31 + (BagOnlyDyn(sc) ? 1 : 0);
         sig = sig * 31 + (BpBagDyn() ? 1 : 0);
         sig = sig * 31 + RackOwnerOf(sc);
@@ -549,6 +556,12 @@ internal static class RailData
     internal static void MarkFeedFail(string code)
     {
         _feedFailPending = string.IsNullOrEmpty(code) ? null : code;
+    }
+
+    internal static bool IsReactorFuelGen()
+    {
+        try { return FuelGenState()?.ElectricalFurnitureId == RailGlistRule.NuclearReactorId; }
+        catch { return false; }
     }
 
     /// <summary>燃油发电机 Redux 状态（OpFeed 容量校验用；GetStateByUI 同 ResolveBagOwner 路径）。不可得=null。</summary>
@@ -679,9 +692,12 @@ internal static class RailData
         // 恒 true——作者令 2026-11-16「必须启用，不留开关不留回退面」（fgOn/heaterOn 契约字段与
         // EnableGlist*/EnableDye/EnableHeater/EnableFuelGen 开关随批退役，老 cfg 残留值忽略）；
         // JS 侧 glistGate 消费。
+        bool isReactor = sc?.Page == "FuelGenerator" && IsReactorFuelGen();
         if (sc?.Page == "DyePanel" || sc?.Page == "Heater" || sc?.Page == "FuelGenerator"
             || sc?.Page == "RatCage" || sc?.Page == "BrewPanel")
             sb.Append(",\"glistOn\":true");
+        if (isReactor)
+            sb.Append(",\"fuelMode\":\"reactor\"");
         // 篮子救援 glist（basket spec §5.1）：BackpackUI 篮子模式第四场景——glistOn=篮子态
         // **推送时直读**（BasketSceneOn：cfg×IsBasket_B×IsDualBag 双信号；旧 BasketOn 0.5s
         // 陈旧=开关窗沿闪挂/常挂两案根因）；ctx.basket 段随行且同门（缺省=键不在场，JS 判键
@@ -768,7 +784,8 @@ internal static class RailData
         RailGround.CollectCfgIds(gdrops, icfgSeen, icfgOrder); // 地面段同遍（icfg 懒缓存共用）
 
         sb.Append(",\"icfg\":[");
-        bool fuelCols = sc?.Page == "FuelGenerator" || sc?.Page == "Heater"; // 尾列仅 bagtabs 族两页（其他页推送形状不变——spec 约束；暖炉移植批补：角标/右键预检同源消费 ICFG.burn，漏此=暖炉页角标全灭+预检误拒）
+        bool fuelCols = (sc?.Page == "FuelGenerator" && !isReactor) || sc?.Page == "Heater"; // 尾列仅普通发电机/暖炉；核电站走独立缓存 _icfgReactorCache
+        bool reactorCols = isReactor;
         bool brewCols = sc?.Page == "BrewPanel";     // 酿酒桶页专属尾列 canBrew（brew spec §5.1，同约束）
         bool dyeCols = sc?.Page == "DyePanel";       // 染料桶页专属尾列 pig 串（dye-pigment-sort spec §5.1，同约束；JS normIcfg 按类型判形与 canBrew 数字同宽互斥）
         // rat-brew v2.2.5：老鼠笼页专属尾列 prey（Config_Item.Prey_Rarity>0=活体猎物——全表 23 件
@@ -777,7 +794,7 @@ internal static class RailData
         for (int i = 0; i < icfgOrder.Count; i++)
         {
             if (i > 0) sb.Append(',');
-            sb.Append(IcfgRow(icfgOrder[i], itemDict, fuelCols, brewCols, dyeCols, ratCols));
+            sb.Append(IcfgRow(icfgOrder[i], itemDict, fuelCols, brewCols, dyeCols, ratCols, reactorCols));
         }
         sb.Append(']');
 
@@ -854,14 +871,14 @@ internal static class RailData
     /// ratCols=true（老鼠笼页专属，rat-brew v2.2.5）：行尾追加 prey(0/1) 一列（Prey_Rarity>0），
     /// 独立缓存 _icfgRatCache——同上分键防串形（与 canBrew 同位数字、按页消费互斥）。
     /// </summary>
-    internal static string IcfgRow(int cfgId, Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_Item> itemDict = null, bool fuelCols = false, bool brewCols = false, bool dyeCols = false, bool ratCols = false)
+    internal static string IcfgRow(int cfgId, Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_Item> itemDict = null, bool fuelCols = false, bool brewCols = false, bool dyeCols = false, bool ratCols = false, bool reactorCols = false)
     {
-        var cache = fuelCols ? _icfgFuelCache : (brewCols ? _icfgBrewCache : (dyeCols ? _icfgDyeCache : (ratCols ? _icfgRatCache : _icfgCache)));
+        var cache = reactorCols ? _icfgReactorCache : (fuelCols ? _icfgFuelCache : (brewCols ? _icfgBrewCache : (dyeCols ? _icfgDyeCache : (ratCols ? _icfgRatCache : _icfgCache))));
         if (cache.TryGetValue(cfgId, out var row)) return row;
-        row = BuildIcfgRow(cfgId, itemDict, fuelCols, brewCols, dyeCols, ratCols);
+        row = BuildIcfgRow(cfgId, itemDict, fuelCols, brewCols, dyeCols, ratCols, reactorCols);
         if (row == null) // 未就绪窗口：不缓存，等下周期（占位行补页专属尾列，形状与本页真行一致）
             // 终审 Minor4：尾列必须拼在行括号内（旧写法 ,0,0 落在 ] 外=非法形状，normRows 数组过滤侥幸无症状）
-            return fuelCols ? PlaceholderIcfgRow(cfgId).TrimEnd(']') + ",0,0]"
+            return (fuelCols || reactorCols) ? PlaceholderIcfgRow(cfgId).TrimEnd(']') + ",0,0]"
                 : (brewCols ? PlaceholderIcfgRow(cfgId).TrimEnd(']') + ",0]"
                 : (dyeCols ? PlaceholderIcfgRow(cfgId).TrimEnd(']') + ",\"[]\"]"
                 : (ratCols ? PlaceholderIcfgRow(cfgId).TrimEnd(']') + ",0]" : PlaceholderIcfgRow(cfgId))));
@@ -1180,7 +1197,8 @@ internal static class RailData
                     {
                         bool burnable = false, canBrew = false, hasPig = false;
                         int prey = 0;
-                        try { burnable = ic != null && ic.Burnable; } catch { }
+                        if (flt.IsReactor) burnable = RailGlistRule.ReactorRadiationOf(cfg) > 0;
+                        else { try { burnable = ic != null && ic.Burnable; } catch { } }
                         try { canBrew = ic != null && ic.CanBrew; } catch { }
                         if (flt.Page == "RatCage") { try { prey = RatPreyKind(cfg); } catch { } }
                         if (flt.Page == "DyePanel") { try { hasPig = DyePigOf(cfg) != "[]"; } catch { } }
@@ -1250,7 +1268,7 @@ internal static class RailData
     /// 返回 null = cfgId 查不到 Config_Item（含配置表未就绪窗口）——调用方（IcfgRow）不缓存，
     /// 直接出占位行，防未就绪首包把 "?" 负缓存整会话（评审 Important 1）。
     /// </summary>
-    private static string BuildIcfgRow(int cfgId, Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_Item> itemDict, bool fuelCols = false, bool brewCols = false, bool dyeCols = false, bool ratCols = false)
+    private static string BuildIcfgRow(int cfgId, Il2CppSystem.Collections.Generic.Dictionary<int, GameCore.HotUpdate.Config_Item> itemDict, bool fuelCols = false, bool brewCols = false, bool dyeCols = false, bool ratCols = false, bool reactorCols = false)
     {
         var cm = BagTable.Cm();
         if (itemDict == null) { itemDict = cm?._Config_Item_Dict; }
@@ -1292,6 +1310,11 @@ internal static class RailData
             try { burnable = ic.Burnable; } catch { }
             try { burnValue = ic.BurnValue; } catch { }
             sb.Remove(sb.Length - 1, 1).Append(',').Append(burnable ? 1 : 0).Append(',').Append(burnValue).Append(']');
+        }
+        if (reactorCols)
+        {
+            int rad = RailGlistRule.ReactorRadiationOf(cfgId);
+            sb.Remove(sb.Length - 1, 1).Append(',').Append(rad > 0 ? 1 : 0).Append(',').Append(rad).Append(']');
         }
         /* 酿酒桶页专属尾列（brew spec §5.1，fuelCols 同款纪律）：canBrew(0/1)——发酵原料的
            物品级标志（Config_Item.CanBrew，dump @Config_Item 列表 190 件），**禁止**从
@@ -1653,6 +1676,7 @@ internal static class RailData
     private static volatile string _feedFailPending; // feed 失败码一次性标志（MarkFeedFail 置位，同上点位清）
     private static readonly Dictionary<int, string> _icfgCache = new(); // cfgId → 行字符串（懒缓存，14 列）
     private static readonly Dictionary<int, string> _icfgFuelCache = new(); // 燃油发电机页 16 列行（尾列 burnable/burnValue，spec §5.3——与 14 列缓存分键防串形）
+    private static readonly Dictionary<int, string> _icfgReactorCache = new(); // 核电站页 16 列行（只认三种腐肉及辐射值，与普通发电机隔离）
     private static readonly Dictionary<int, string> _icfgBrewCache = new(); // 酿酒桶页 15 列行（尾列 canBrew，brew spec §5.1——同上分键防串形）
     private static readonly Dictionary<int, string> _icfgDyeCache = new(); // 染料桶页行（尾列 pig 打包串，dye-pigment-sort spec §5.1——同上分键防串形）
     private static readonly Dictionary<int, string> _icfgRatCache = new(); // 老鼠笼页行（尾列 prey，rat-brew v2.2.5——同上分键防串形）
