@@ -68,6 +68,10 @@ internal static class RailBridge
             {
                 RailUi.OnBootstrapReady();
             }
+            else if (body.StartsWith("vp:", StringComparison.Ordinal))
+            {
+                RailUi.OnViewportReport(body.Substring(3));
+            }
             else if (body == "cefx")
             {
                 CookingFx.OnBootstrapReady();

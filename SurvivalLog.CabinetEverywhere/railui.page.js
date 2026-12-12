@@ -6649,7 +6649,10 @@
       try { var pkt = JSON.parse(joined); this._pcDone = pid; postVuplex('__CERAIL__:ack:' + pid); setData(pkt); } /* 齐片且合法=送达（渲染异常不算丢包，故先记后渲染） */
       catch (e) { try { console.warn('[CERail] 分片重组失败（齐片仍解析失败——契约非严格 JSON？）', e && (e.message || e)); } catch (e2) { } }
     },
-    _notifyReady: function () { postVuplex('__CERAIL__:ready'); },
+    _notifyReady: function () {
+      postVuplex('__CERAIL__:ready');
+      try { postVuplex('__CERAIL__:vp:' + window.innerWidth + 'x' + window.innerHeight + '，dpr=' + (window.devicePixelRatio || 0) + '，screen=' + screen.width + 'x' + screen.height); } catch (e) { }
+    },
     ver: 1,
     /* C# rev 门控直推数据契约 v4 JSON（存入 store 并触发渲染） */
     setData: setData,

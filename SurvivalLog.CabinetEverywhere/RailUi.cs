@@ -53,6 +53,7 @@ internal static class RailUi
     // ---- T8 bootstrap 状态 ----
     private static string _bootstrap;                    // JS+CSS 拼装缓存（静态一次，勿每 tick 重拼）
     private static bool _bootstrapLive;                  // 已探测到 __CERAIL__ 存活（本次 WebView 生命周期内）
+    private static bool _vpLogged;
     private static int _probeState;                      // 0=等待探针回包/未知 1=最近一探明确 absent（许可注入一剂）
     private static Il2CppSystem.Action<string> _probeCb; // 探活回调（仅主帧创建一次）
     private static Il2CppSystem.Action<string> _pushAckCb; // 带回调通道用的空回调（ping / 注入退回；惰性建见 PushAckCallback）
@@ -799,6 +800,13 @@ internal static class RailUi
             TradeFx.OnWebViewRebuilt();
             CabinetEverywherePlugin.Log?.LogInfo("[CERail] bootstrap 注入确认（__CERAIL__ 就绪）→ ForceRepublish");
         }
+    }
+
+    internal static void OnViewportReport(string v)
+    {
+        if (_vpLogged || string.IsNullOrEmpty(v)) return;
+        _vpLogged = true;
+        CabinetEverywherePlugin.Log?.LogInfo("[CERail] WebView 视口：" + v);
     }
 
     internal static void OnRootReloaded()
