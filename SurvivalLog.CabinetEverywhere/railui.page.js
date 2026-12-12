@@ -4042,8 +4042,18 @@
           var curAMt = aSlot.style.marginTop || '';
           if (curAMt !== aSlot.__srAMt) { /* 官方（重）写沿：仅此拍剥离一次 */
             var bias = aWrap.scrollTop - bWrap0.scrollTop;
+            /* 隐藏行剥离（玩家实报 2026-12-12「整理物资界面下移和缩小」）：官方 delta 按**全部内容**
+               中点算，格区被 560 钳后柜子看不见的行不再占位 ⇒ 柜子行数 > 背包侧最大页签行数时
+               A（经②再带 B）被顶下 (rowsB−maxRows)×CELL/2、容器等量变高 ⇒ 整页缩小（harness 实测
+               背包 30/柜 100：A.mt=1922px/zoom 0.317 双面板沉底）。在滚动偏移之外再减
+               (柜隐藏行−最大页签隐藏行)/2；**只减不增**（官方写 0 或柜更矮时保持原值）。 */
+            var rowsB = +((su.bagB && su.bagB.gridRows) || 0);
+            var hidB = (rowsB > capRows ? rowsB - capRows : 0) * CELL;
+            var hidMax = (maxRows > capRows ? maxRows - capRows : 0) * CELL;
+            var hiddenBias = (hidB - hidMax) / 2;
             var mtVal = parseFloat(curAMt) || 0;
-            var wantAM = Math.max(0, Math.round((mtVal - bias) * 10) / 10);
+            var baseAM = Math.max(0, mtVal - bias);
+            var wantAM = Math.max(0, Math.round(Math.min(baseAM, baseAM - hiddenBias) * 10) / 10);
             if (Math.abs(mtVal - wantAM) > 0.05) {
               aSlot.style.marginTop = wantAM + 'px'; writes++;
             }
@@ -4062,11 +4072,15 @@
         var bWrap = bPanel && bPanel.querySelector('.grid-wrapper');
         if (bPanel && bWrap) {
           var ar = aWrap.getBoundingClientRect(), br = bWrap.getBoundingClientRect();
-          var d = ((br.top + br.bottom) - (ar.top + ar.bottom)) / 2 / zm;
-          if (Math.abs(d) > 0.5) {
-            var curM = parseFloat(bSlot.style.marginTop) || 0;
-            bSlot.style.marginTop = (Math.round((curM - d) * 10) / 10) + 'px';
-            writes++;
+          /* 篮子救援（同日实报）：glist 接管 A 面板后 A 格区 rect 全 0——不拿它当基准，否则 B 被
+             「对齐到视口原点」顶出屏外（harness 实测篮子面板 mt=−234~−402px） */
+          if (ar.height > 0 && ar.width > 0) {
+            var d = ((br.top + br.bottom) - (ar.top + ar.bottom)) / 2 / zm;
+            if (Math.abs(d) > 0.5) {
+              var curM = parseFloat(bSlot.style.marginTop) || 0;
+              bSlot.style.marginTop = (Math.round((curM - d) * 10) / 10) + 'px';
+              writes++;
+            }
           }
         }
       }
