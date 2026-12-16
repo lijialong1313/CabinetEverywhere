@@ -256,6 +256,9 @@
        不装 mod 钮，只做左栏背包格区滚动钳（hbEnsure，见「饲养页背包格区滚动钳」段）。iframe id=
        官方 createWebUICore('Husbandry')（frameKey 另按文档地址兜底归一） */
     Husbandry:       { host: '.generator-system > .bag-panel', family: 'husb', bagOnly: true, duo: false, native: true, husb: true, grid: 'backpackGrid', stubs: [] },
+    /* 升级面板（同批新增：兽笼/鱼池/禽舍升级；左栏取材格=背包+家里柜子页签，另有材料架行视图）——与饲养页
+       同病同钳（hbEnsure 按 HB_PAGES 页描述符分页），iframe id=官方 createWebUICore('HusbandryUpgrade') */
+    HusbandryUpgrade: { host: '#win', family: 'husb', bagOnly: true, duo: false, native: true, husb: true, grid: 'cartGrid', stubs: [] },
   };
 
   /* 侧栏 DOM 常量（每次切场景重建后重绑；控件入口各只有一个）——原样拷自 rail.js。 */
@@ -3589,6 +3592,7 @@
     if (k) return k;
     if (/\/ShopUI\.html/.test(el.src || '')) return 'ShopUI'; /* 商店页 iframe id 未实机校准：按文档地址兜底归一 */
     if (/\/Husbandry\.html/.test(el.src || '')) return 'Husbandry'; /* 饲养页同路兜底归一 */
+    if (/\/HusbandryUpgrade\.html/.test(el.src || '')) return 'HusbandryUpgrade'; /* 升级面板同路 */
     return null;
   }
   function findFrame(el) {
@@ -4503,17 +4507,66 @@
      动物格 1 格），首包 BagMsg 到了才换成真实行列=先窄后宽（原版同有；食槽被误加宽 12 列那轮落差更大）。
      修=挂上时首包未到（页面全局 State.bagOwnerId 仍 0）先给 body.srhb-wait 藏面板（只藏可见性，布局与
      量高照常），首包后的渲染静默 40ms 再显（首包/状态/文案连发=等整段落定不露中间态）；首包 1.5s
-     不到兜底照官方显示；页面全局取不到（官方改名）或挂上时首包已到=不藏。 */
-  var HB_VER = '2';
-  var HB_FIT_MARGIN = 48; /* 官方 Husbandry.html createViewportFit 的 margin（.generator-system 外留） */
-  var HB_CSS = ''
-    + '.srhb-scroll{overflow-y:auto;overscroll-behavior:contain}'
-    + '.srhb-scroll.srhb-clip{scrollbar-gutter:stable}'
-    + '.srhb-scroll::-webkit-scrollbar{width:8px}'
-    + '.srhb-scroll::-webkit-scrollbar-track{background:transparent}'
-    + '.srhb-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:4px}'
-    + '.srhb-scroll.srhb-clip>#backpackGrid{margin-bottom:0 !important}' /* 钳着才留滚动槽：经典滚动条占位随窗宽计入=不把格挤出横向滚动；不超帽时零差异 */
-    + 'body.srhb-wait>.generator-system{visibility:hidden}';
+     不到兜底照官方显示；页面全局取不到（官方改名）或挂上时首包已到=不藏。
+     升级面板（作者实报 2026-12-16 第三报「兽笼、禽舍、鱼池的升级界面还有问题」）：HusbandryUpgrade.html
+     同病——左栏取材格 #cartGrid（背包+家里柜子页签）同样吃 cartLock 预留（冰箱/柜子 100 行），官方
+     viewportFit 量的是 #win（margin 40）；另有材料架行视图 #cartRack：官方按「最高页签」包络写死内联高
+     （100 行≈4626px）。同钳：格/行视图两件一起搬进滚动窗；行视图钳着时改填满窗高、走它自己的内滚；
+     帽外扣除量两页各异（升级面板三栏等高拉伸，左栏面板自身高量不出自然 chrome=逐子件累加），全走页描述符。 */
+  var HB_VER = '3';
+  /* 页描述符（两页同病同修，页差异全走这里）：grids=搬进滚动窗的官方件（整件搬入、id 不变、保持原序）；
+     host=格的官方父层类（结构校验，不符不盲包）；pane=左栏面板选择器；root=官方 viewportFit 量的根件
+     （fitMargin=其 margin；首包隐藏也藏它）；watch=另加观察 style 的官方件 id；
+     fed(win)=首包状态 1 已到/0 未到/−1 页面全局取不到（官方改名=不藏）；
+     natural=窗内自然高、chrome=帽外扣除量（左栏非格部分+根框内边距/边框；两态同式可量=无反馈环） */
+  var HB_PAGES = {
+    Husbandry: {
+      grids: ['backpackGrid'], host: 'bag-stack', pane: '.bag-panel', root: '.generator-system', fitMargin: 48, watch: ['bagTabs'],
+      fed: function (win) { return !win.State ? -1 : (win.State.bagOwnerId ? 1 : 0); },
+      natural: function (S) { /* 格高+官方锁写的上下外边距（钳着时 marginBottom 被规则压掉、内联值仍在） */
+        var g = S.els[0];
+        return g.offsetHeight + (parseFloat(g.style.marginTop) || 0) + (parseFloat(g.style.marginBottom) || 0);
+      },
+      chrome: function (S) { /* 左栏面板 align-self:flex-start 不随右栏拉伸=面板高−窗高即非格 chrome */
+        var cs = S.win.getComputedStyle(S.root);
+        return (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0)
+          + (S.pane.offsetHeight - S.wrap.offsetHeight);
+      }
+    },
+    HusbandryUpgrade: {
+      grids: ['cartGrid', 'cartRack'], host: 'cart', pane: '.pane.cart', root: '#win', fitMargin: 40, watch: ['weightSection'],
+      fed: function (win) { return !win.State ? -1 : (win.State.cartOwnerId ? 1 : 0); },
+      natural: function (S) { /* 行视图=官方按最高页签包络写死的内联高；格子态同饲养页 */
+        var r = S.els[1], g = S.els[0];
+        if (r && r.style.display !== 'none') return (parseFloat(r.style.height) || 0) || r.offsetHeight;
+        return g.offsetHeight + (parseFloat(g.style.marginTop) || 0) + (parseFloat(g.style.marginBottom) || 0);
+      },
+      chrome: function (S) { /* 三栏等高拉伸：左栏面板自身高量不出自然 chrome——根框扣标题栏/边框+三栏行内边距，
+        左栏=面板内边距/边框+滚动窗以外各子件（页签/负重/底行/提示）外高逐件累加 */
+        var win = S.win, gh = S.root.querySelector('.gh'), gcs = win.getComputedStyle(gh), cs, c, ccs, n;
+        n = (S.root.offsetHeight - gh.offsetHeight) + (parseFloat(gcs.paddingTop) || 0) + (parseFloat(gcs.paddingBottom) || 0)
+          + (parseFloat(gcs.borderTopWidth) || 0) + (parseFloat(gcs.borderBottomWidth) || 0);
+        cs = win.getComputedStyle(S.pane);
+        n += (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+        for (c = S.pane.firstElementChild; c; c = c.nextElementSibling) {
+          if (c === S.wrap) continue;
+          ccs = win.getComputedStyle(c);
+          if (ccs.display !== 'none') n += c.offsetHeight + (parseFloat(ccs.marginTop) || 0) + (parseFloat(ccs.marginBottom) || 0);
+        }
+        return n;
+      }
+    }
+  };
+  function hbCss(d) {
+    return '.srhb-scroll{overflow-y:auto;overscroll-behavior:contain}'
+      + '.srhb-scroll.srhb-clip{scrollbar-gutter:stable}' /* 钳着才留滚动槽：经典滚动条占位随窗宽计入=不把格挤出横向滚动；不超帽时零差异 */
+      + '.srhb-scroll::-webkit-scrollbar{width:8px}'
+      + '.srhb-scroll::-webkit-scrollbar-track{background:transparent}'
+      + '.srhb-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:4px}'
+      + '.srhb-scroll.srhb-clip>#' + d.grids[0] + '{margin-bottom:0 !important}'
+      + (d.grids[1] ? '.srhb-scroll.srhb-clip>#' + d.grids[1] + '{height:100% !important}' : '') /* 行视图填满窗高、走它自己的内滚 */
+      + 'body.srhb-wait>' + d.root + '{visibility:hidden}';
+  }
   function hbRefit(doc) { /* 官方视口适配重跑：页面全局 viewportFit；取不到退回官方监听的 resize */
     var win = doc.defaultView;
     try { if (win.viewportFit && typeof win.viewportFit.apply === 'function') { win.viewportFit.apply(); return; } } catch (e) { }
@@ -4521,18 +4574,14 @@
   }
   function hbTick(doc) { /* 返回 true=本轮写了窗高/类（调用方须重跑官方 fit） */
     try {
-      var S = doc.__srHb;
-      if (!S || !S.grid || !S.wrap || !S.grid.isConnected || !S.wrap.isConnected) return false;
-      var win = doc.defaultView, sys = S.sys, panel = S.panel, grid = S.grid, wrap = S.wrap;
-      if (!win || !sys || !panel) return false;
-      var cs = win.getComputedStyle(sys);
-      var frame = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
-        + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+      var S = doc.__srHb, d = S && S.d, wrap = S && S.wrap;
+      if (!S || !S.els[0].isConnected || !wrap.isConnected) return false;
+      var win = doc.defaultView;
+      if (!win) return false;
       var clip = wrap.classList.contains('srhb-clip');
-      var cap = Math.floor(win.innerHeight - HB_FIT_MARGIN - frame - (panel.offsetHeight - wrap.offsetHeight));
+      var cap = Math.floor(win.innerHeight - d.fitMargin - d.chrome(S));
       if (!(cap > 0)) return false;
-      /* 窗内自然高=格高+官方锁写的上下外边距（钳着时 marginBottom 被规则压掉、内联值仍在=两态同式可算） */
-      var natural = grid.offsetHeight + (parseFloat(grid.style.marginTop) || 0) + (parseFloat(grid.style.marginBottom) || 0);
+      var natural = d.natural(S);
       if (!natural) return false;
       var need = natural > cap;
       if (need !== clip) {
@@ -4557,41 +4606,44 @@
   }
   function hbWaitArm(doc, win) { /* 首次挂上：首包未到才藏；1.5s 兜底照官方显示 */
     try {
-      if (!win.State || win.State.bagOwnerId) return;
+      var S = doc.__srHb;
+      if (!S || S.d.fed(win) !== 0) return;
       doc.body.classList.add('srhb-wait');
-      doc.__srHb.waitT = win.setTimeout(function () { hbWaitDone(doc); }, 1500);
+      S.waitT = win.setTimeout(function () { hbWaitDone(doc); }, 1500);
     } catch (e) { }
   }
   function hbEnsure(f) {
     try {
       var doc = f.doc;
       if (!doc || !doc.head || !doc.body) return;
+      var d = HB_PAGES[f.key];
       var st = doc.getElementById('srHusbNative');
       if (!st) {
         st = doc.createElement('style');
         st.id = 'srHusbNative';
         st.setAttribute('data-cer-native', '1');
         st.setAttribute('data-uw', HB_VER);
-        st.textContent = HB_CSS;
+        st.textContent = hbCss(d);
         doc.head.appendChild(st);
       } else if ((st.getAttribute('data-uw') || '') !== HB_VER) {
         st.setAttribute('data-uw', HB_VER);
-        st.textContent = HB_CSS;
+        st.textContent = hbCss(d);
       }
-      var grid = doc.getElementById('backpackGrid'), stack = grid && grid.parentNode;
-      var sys = doc.querySelector('.generator-system'), panel = sys && sys.querySelector('.bag-panel');
-      if (!grid || !stack || !sys || !panel || !panel.contains(stack)) return;
+      var els = [], i;
+      for (i = 0; i < d.grids.length; i++) els.push(doc.getElementById(d.grids[i]));
+      var host = els[0] && els[0].parentNode, root = doc.querySelector(d.root), pane = root && root.querySelector(d.pane);
+      if (!host || !root || !pane || !pane.contains(host)) return;
       var wrap = doc.getElementById('srhbScroll');
       if (!wrap) {
-        if (!stack.classList.contains('bag-stack')) return; /* 官方结构变了：不盲包 */
+        if (!host.classList.contains(d.host)) return; /* 官方结构变了：不盲包 */
         wrap = doc.createElement('div');
         wrap.id = 'srhbScroll';
         wrap.className = 'srhb-scroll';
-        stack.insertBefore(wrap, grid);
-        wrap.appendChild(grid);
+        host.insertBefore(wrap, els[0]);
+        for (i = 0; i < els.length; i++) wrap.appendChild(els[i]);
       }
       var win = doc.defaultView;
-      var S = doc.__srHb || (doc.__srHb = { grid: grid, wrap: wrap, sys: sys, panel: panel });
+      var S = doc.__srHb || (doc.__srHb = { d: d, els: els, wrap: wrap, root: root, pane: pane, win: win });
       if (!S.mo) {
         var mo = new win.MutationObserver(function () {
           if (S.pend) return;
@@ -4601,16 +4653,18 @@
             try {
               hbSettle(doc);
               /* 首包已渲染：静默 40ms 再显（连发消息逐条重计，整段落定才露面） */
-              if (S.waitT && win.State && win.State.bagOwnerId) {
+              if (S.waitT && S.d.fed(win) === 1) {
                 win.clearTimeout(S.showT);
                 S.showT = win.setTimeout(function () { hbWaitDone(doc); }, 40);
               }
             } catch (e) { }
           });
         });
-        mo.observe(grid, { attributes: true, attributeFilter: ['style'] });
-        var tabs = doc.getElementById('bagTabs');
-        if (tabs) mo.observe(tabs, { attributes: true, attributeFilter: ['style'] });
+        for (i = 0; i < els.length; i++) mo.observe(els[i], { attributes: true, attributeFilter: ['style'] });
+        for (i = 0; i < d.watch.length; i++) {
+          var we = doc.getElementById(d.watch[i]);
+          if (we) mo.observe(we, { attributes: true, attributeFilter: ['style'] });
+        }
         win.addEventListener('resize', function () { hbSettle(doc); });
         S.mo = mo;
         hbWaitArm(doc, win);
