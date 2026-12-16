@@ -252,6 +252,10 @@
        （shopEnsure，见「灾前商店页背包格区滚动钳」段）。iframe id='Shop'（官方页 createWebUICore('Shop')，
        ID_ALIAS 归一；未实机校准——frameKey 另按文档地址兜底归一） */
     ShopUI:          { host: '.shop-container', family: 'shop', bagOnly: true, duo: false, native: true, shop: true, grid: '.grid-container', stubs: [] },
+    /* 饲养页（官方 2026-12-16 新增：兽笼/鱼池/禽舍三家具共用 Husbandry.html）：native+husb=不装 rail、
+       不装 mod 钮，只做左栏背包格区滚动钳（hbEnsure，见「饲养页背包格区滚动钳」段）。iframe id=
+       官方 createWebUICore('Husbandry')（frameKey 另按文档地址兜底归一） */
+    Husbandry:       { host: '.generator-system > .bag-panel', family: 'husb', bagOnly: true, duo: false, native: true, husb: true, grid: 'backpackGrid', stubs: [] },
   };
 
   /* 侧栏 DOM 常量（每次切场景重建后重绑；控件入口各只有一个）——原样拷自 rail.js。 */
@@ -1557,7 +1561,7 @@
   function dispFrame() {
     for (var i = 0; i < FRAMES.length; i++) {
       var f = FRAMES[i];
-      if (f && f.el && f.doc && frameVisible(f.el) && !(SCENES[f.key] && SCENES[f.key].shop)) return f; /* shop 页无 DISP 模型，不占可见帧名额 */
+      if (f && f.el && f.doc && frameVisible(f.el) && !(SCENES[f.key] && (SCENES[f.key].shop || SCENES[f.key].husb))) return f; /* shop/饲养页无 DISP 模型，不占可见帧名额 */
     }
     return null;
   }
@@ -3584,6 +3588,7 @@
     var k = ID_ALIAS[el.id];
     if (k) return k;
     if (/\/ShopUI\.html/.test(el.src || '')) return 'ShopUI'; /* 商店页 iframe id 未实机校准：按文档地址兜底归一 */
+    if (/\/Husbandry\.html/.test(el.src || '')) return 'Husbandry'; /* 饲养页同路兜底归一 */
     return null;
   }
   function findFrame(el) {
@@ -4473,6 +4478,146 @@
       shopAlignSettle(doc);
     } catch (e) { try { console.warn('[CERail] shopEnsure 失败', e && (e.message || e)); } catch (e2) { } }
   }
+  /* ================= 饲养页（Husbandry：兽笼/鱼池/禽舍，官方 2026-12-16 新增）背包格区滚动钳（作者实报
+     2026-12-16「新增的兽笼、鱼池、禽舍界面都变形了」） =================
+     根因（harness 复现：真官方 Husbandry.html，背包 30 行/冰箱 100 行）：本页此前不在 SCENES=mod 零
+     接管，但背包/冰箱行数是全局改表——Husbandry.html 与 RatCage 同源，官方两段机制在扩容后连环放大：
+     ① createGridSizeLock（官方 renderAll→bagLock.apply{rows,maxRows}）给 #backpackGrid 垫
+        marginBottom=(最高页签行数−当前行数)×格距=给「切到最高页签」预留位置（原版背包 18 行、
+        冰箱 7 行：背包页签垫 0）；冰箱 100 行后 30 行背包下垫 70 行=3220px 空白；
+     ② createViewportFit：.generator-system（实测 4827px）高出视口即整页 body zoom（实测 0.17）
+        ——两栏一起缩成细长条、右栏棚内缩成一小块=「变形」。
+     修=背包格区滚动视窗（原生背包页/发电机格子态同款），全在 iframe 文档内：
+     ① 滚动器=mod 包装层 .srhb-scroll（官方 #backpackGrid 整件搬入）：格 rect 恒全高内容矩形——
+        官方 webui-bag getGridCoordinates 按 (clientY−rect.top)/zoom 算行，滚动后落点自洽；
+        拖拽物品官方 hoist 到 body（position:fixed）不受滚动窗裁剪；
+     ② 帽=视口高−官方 fit 余量 48−外框内边距/边框−左栏非格 chrome（标题/页签/底行按钮，逐拍实测；
+        两态同式可量=无反馈环）：左栏整面板恰好收在官方「不缩放」预算内（864 视口=面板 782、
+        整页 816=rail 页同高）；
+     ③ 钳着时窗定高=帽、官方页签预留（① 的 marginBottom）剥离（.srhb-clip 规则）——切背包/冰箱
+        窗高恒定不跳；自然高（格+预留）不超帽时零类零写=与官方逐像素相同（原生行数不受影响）；
+     ④ 官方 renderAll 每轮写格 inline 样式=MO 复算（微任务）；写过高/类就重跑官方 viewportFit.apply
+        （页面全局 var，官方 resize 同款）把 zoom 收回——两步都在同一帧渲染前完成，无闪帧。
+     首开占位帧（作者实报 2026-12-16 第二报「刚打开先显示很窄的界面，闪一下又变宽」）：官方页脚本尾部即
+     renderAll+notifyReady——Root 收到 ready 当帧转可见，此刻左栏还是官方 6×5 占位格（信息条 0/30、
+     动物格 1 格），首包 BagMsg 到了才换成真实行列=先窄后宽（原版同有；食槽被误加宽 12 列那轮落差更大）。
+     修=挂上时首包未到（页面全局 State.bagOwnerId 仍 0）先给 body.srhb-wait 藏面板（只藏可见性，布局与
+     量高照常），首包后的渲染静默 40ms 再显（首包/状态/文案连发=等整段落定不露中间态）；首包 1.5s
+     不到兜底照官方显示；页面全局取不到（官方改名）或挂上时首包已到=不藏。 */
+  var HB_VER = '2';
+  var HB_FIT_MARGIN = 48; /* 官方 Husbandry.html createViewportFit 的 margin（.generator-system 外留） */
+  var HB_CSS = ''
+    + '.srhb-scroll{overflow-y:auto;overscroll-behavior:contain}'
+    + '.srhb-scroll.srhb-clip{scrollbar-gutter:stable}'
+    + '.srhb-scroll::-webkit-scrollbar{width:8px}'
+    + '.srhb-scroll::-webkit-scrollbar-track{background:transparent}'
+    + '.srhb-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:4px}'
+    + '.srhb-scroll.srhb-clip>#backpackGrid{margin-bottom:0 !important}' /* 钳着才留滚动槽：经典滚动条占位随窗宽计入=不把格挤出横向滚动；不超帽时零差异 */
+    + 'body.srhb-wait>.generator-system{visibility:hidden}';
+  function hbRefit(doc) { /* 官方视口适配重跑：页面全局 viewportFit；取不到退回官方监听的 resize */
+    var win = doc.defaultView;
+    try { if (win.viewportFit && typeof win.viewportFit.apply === 'function') { win.viewportFit.apply(); return; } } catch (e) { }
+    try { win.dispatchEvent(new win.Event('resize')); } catch (e) { }
+  }
+  function hbTick(doc) { /* 返回 true=本轮写了窗高/类（调用方须重跑官方 fit） */
+    try {
+      var S = doc.__srHb;
+      if (!S || !S.grid || !S.wrap || !S.grid.isConnected || !S.wrap.isConnected) return false;
+      var win = doc.defaultView, sys = S.sys, panel = S.panel, grid = S.grid, wrap = S.wrap;
+      if (!win || !sys || !panel) return false;
+      var cs = win.getComputedStyle(sys);
+      var frame = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+        + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+      var clip = wrap.classList.contains('srhb-clip');
+      var cap = Math.floor(win.innerHeight - HB_FIT_MARGIN - frame - (panel.offsetHeight - wrap.offsetHeight));
+      if (!(cap > 0)) return false;
+      /* 窗内自然高=格高+官方锁写的上下外边距（钳着时 marginBottom 被规则压掉、内联值仍在=两态同式可算） */
+      var natural = grid.offsetHeight + (parseFloat(grid.style.marginTop) || 0) + (parseFloat(grid.style.marginBottom) || 0);
+      if (!natural) return false;
+      var need = natural > cap;
+      if (need !== clip) {
+        wrap.classList.toggle('srhb-clip', need);
+        if (!need) wrap.style.height = '';
+        return true;
+      }
+      if (need && parseFloat(wrap.style.height) !== cap) { wrap.style.height = cap + 'px'; return true; }
+      return false;
+    } catch (e) { return false; }
+  }
+  function hbSettle(doc) { for (var i = 0; i < 3 && hbTick(doc); i++) hbRefit(doc); }
+  function hbWaitDone(doc) { /* 撤占位隐藏（兜底计时/静默计时一并清） */
+    try {
+      var S = doc.__srHb, win = doc.defaultView;
+      if (S && win) {
+        if (S.waitT) { win.clearTimeout(S.waitT); S.waitT = 0; }
+        if (S.showT) { win.clearTimeout(S.showT); S.showT = 0; }
+      }
+      doc.body.classList.remove('srhb-wait');
+    } catch (e) { }
+  }
+  function hbWaitArm(doc, win) { /* 首次挂上：首包未到才藏；1.5s 兜底照官方显示 */
+    try {
+      if (!win.State || win.State.bagOwnerId) return;
+      doc.body.classList.add('srhb-wait');
+      doc.__srHb.waitT = win.setTimeout(function () { hbWaitDone(doc); }, 1500);
+    } catch (e) { }
+  }
+  function hbEnsure(f) {
+    try {
+      var doc = f.doc;
+      if (!doc || !doc.head || !doc.body) return;
+      var st = doc.getElementById('srHusbNative');
+      if (!st) {
+        st = doc.createElement('style');
+        st.id = 'srHusbNative';
+        st.setAttribute('data-cer-native', '1');
+        st.setAttribute('data-uw', HB_VER);
+        st.textContent = HB_CSS;
+        doc.head.appendChild(st);
+      } else if ((st.getAttribute('data-uw') || '') !== HB_VER) {
+        st.setAttribute('data-uw', HB_VER);
+        st.textContent = HB_CSS;
+      }
+      var grid = doc.getElementById('backpackGrid'), stack = grid && grid.parentNode;
+      var sys = doc.querySelector('.generator-system'), panel = sys && sys.querySelector('.bag-panel');
+      if (!grid || !stack || !sys || !panel || !panel.contains(stack)) return;
+      var wrap = doc.getElementById('srhbScroll');
+      if (!wrap) {
+        if (!stack.classList.contains('bag-stack')) return; /* 官方结构变了：不盲包 */
+        wrap = doc.createElement('div');
+        wrap.id = 'srhbScroll';
+        wrap.className = 'srhb-scroll';
+        stack.insertBefore(wrap, grid);
+        wrap.appendChild(grid);
+      }
+      var win = doc.defaultView;
+      var S = doc.__srHb || (doc.__srHb = { grid: grid, wrap: wrap, sys: sys, panel: panel });
+      if (!S.mo) {
+        var mo = new win.MutationObserver(function () {
+          if (S.pend) return;
+          S.pend = true;
+          Promise.resolve().then(function () {
+            S.pend = false;
+            try {
+              hbSettle(doc);
+              /* 首包已渲染：静默 40ms 再显（连发消息逐条重计，整段落定才露面） */
+              if (S.waitT && win.State && win.State.bagOwnerId) {
+                win.clearTimeout(S.showT);
+                S.showT = win.setTimeout(function () { hbWaitDone(doc); }, 40);
+              }
+            } catch (e) { }
+          });
+        });
+        mo.observe(grid, { attributes: true, attributeFilter: ['style'] });
+        var tabs = doc.getElementById('bagTabs');
+        if (tabs) mo.observe(tabs, { attributes: true, attributeFilter: ['style'] });
+        win.addEventListener('resize', function () { hbSettle(doc); });
+        S.mo = mo;
+        hbWaitArm(doc, win);
+      }
+      hbSettle(doc);
+    } catch (e) { try { console.warn('[CERail] hbEnsure 失败', e && (e.message || e)); } catch (e2) { } }
+  }
   /* ================= 2026-11-15 ② 脚边横排 CSS 常驻钉底（作者实报两轮：探险野外地图悬屏中；
      取出物资界面屏中，拾取/丢弃一拍闪中又回底） =================
      根因：官方 webui-grounddock place() 锚=gridRefs.A.closest('.panel')——袋未开（野外态
@@ -4886,7 +5031,7 @@
       if (!frameVisible(f.el)) return; /* 隐帧不装配（rail 只跟可见帧——v1.8.14 多帧共存） */
     }
     if (!frameVisible(f.el)) return;
-    if (sc.native) { if (sc.shop) { shopEnsure(f); return; } ensureNativeBp(f); nbMount(f); return; } /* v1.8.3 原生模式：注 CSS 不装配 rail；v1.8.4 加 mod 按钮对（幂等；iframe 重载换文档自然重注）；shop 页=仅格区滚动钳 */
+    if (sc.native) { if (sc.shop) { shopEnsure(f); return; } if (sc.husb) { hbEnsure(f); return; } ensureNativeBp(f); nbMount(f); return; } /* v1.8.3 原生模式：注 CSS 不装配 rail；v1.8.4 加 mod 按钮对（幂等；iframe 重载换文档自然重注）；shop 页=仅格区滚动钳 */
     /* T9 宿主复活先撤桩（裁定 2）：rail 在位而宿主重现=官方重建——真节点已回文档，此刻
        桩的重复 id 会让官方 $() 命中桩而非真节点；撤桩后 mount 重替换并重建新桩。
        （官方格引用在 mount 内先于摘除取得，复活重装配不丢格。） */
