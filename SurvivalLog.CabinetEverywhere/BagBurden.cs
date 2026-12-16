@@ -7,7 +7,7 @@ namespace SurvivalLog.CabinetEverywhere;
 /// <summary>
 /// 负重改写引擎（2026-11-07 作者令：背包负重调整新增 + 原独立 mod CabinetBurden 并回）。
 /// ① 背包负重调整：[Burden] BackpackBurden（公斤，0=官方原值，0~1000）×1000 直写
-///    9 个可穿背包（BackpackBagIds）的 Config_Bag.Burden，天赋加成照常独立叠加；
+///    全部可穿背包（BackpackBagIds，官方背包链自动跟随）的 Config_Bag.Burden，天赋加成照常独立叠加；
 /// ② 柜子负重解放：[Burden] CabinetUnburden=true 把家具储物包 Burden 清零 = 官方"无负重"
 ///    语义（CanAddWeight 首步 ≤0 恒可放入；界面负重条 v-if max&gt;0 整行隐藏），false=写回原值。
 ///

@@ -332,7 +332,7 @@ internal static class RailUi
                     : $"[CERail] SizeEngine：目标 {targets.Count} 包宽 {w} 列/高度均已达标"
                       + (shrinkPending > 0 ? $"（另有 {shrinkPending} 包缩高待处理，每 5s 重试——见 ShrinkDrop 日志）" : ""))
                     + (skipped.Count > 0 ? "；跳过 " + skipped.Count + " 包：" + string.Join(",", skipped) : "")
-                    + "（宽度目标=家中柜子+冰箱+白名单+高度名单25包+不常用柜子13包，材料架宽 20 不动（高可调，Height_110009）；高度=15键+UncommonHeights清单解析(0=原生/上限夹背包100·柜100，面板背包仍30/抽屉H·H+1·H+2)；Config_Bag 内存直写，5s 幂等+改键帧级）");
+                    + "（宽度目标=家中柜子+冰箱+白名单+高度名单29包+不常用柜子13包，材料架宽 20 不动（高可调，Height_110009）；高度=15键+UncommonHeights清单解析(0=原生/上限夹背包100·柜100，面板背包仍30/抽屉H·H+1·H+2)；Config_Bag 内存直写，5s 幂等+改键帧级）");
         }
         catch (Exception e)
         {
@@ -341,7 +341,7 @@ internal static class RailUi
     }
 
     /// <summary>高度段静态名单（spec §4.1 + 2026-11-12 材料架批 + 2026-11-15 不常用柜子批）：
-    /// 背包链 9 + 单包键 13（含材料架 110009）+ 抽屉三档 3 + 不常用柜子白名单 17（恒列——
+    /// 背包链 13 + 单包键 13（含材料架 110009）+ 抽屉三档 3 + 不常用柜子白名单 17（恒列——
     /// 删行/清串后仍需在列才能把已改高的包写回原生，见 ResolveTargetHeight）。</summary>
     private static IEnumerable<int> HeightTargetBags()
     {

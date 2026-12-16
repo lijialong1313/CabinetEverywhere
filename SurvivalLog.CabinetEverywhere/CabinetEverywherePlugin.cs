@@ -59,10 +59,18 @@ public sealed class CabinetEverywherePlugin : BasePlugin
     // 宽度退役恒 12（Rail.UniformBagWidth 绑定删除，代码常量 RailUi.UniformWidth；老 cfg 残留值忽略）。
     // 高度 15 键逐包/逐组，全部默认 0=恢复原生；上限内建逐包/逐档夹（背包 100（面板仍 30）/柜子 100，2026-11-14 作者令 MaxHeight 键退役不可改；2026-11-27 背包硬上限 30→100）；缩高=越界物品官方掉落（ShrinkDrop）。
     // SettingChanged→RailUi.SizeDirty（帧内主线程重算=立即生效硬验收，勿直调 Il2Cpp）。
-    internal static ConfigEntry<int> BackpackHeight;   // 背包链 9 包统一行数（天赋换包链必须同高，spec §7）
+    internal static ConfigEntry<int> BackpackHeight;   // 背包链统一行数（全部可穿背包；天赋换包链必须同高，spec §7）
     internal static ConfigEntry<int> DrawerHeight;     // 工作台抽屉基准行数：三档=H/H+1/H+2（升级链保留）
     internal static Dictionary<int, ConfigEntry<int>> HeightByBag; // 13 个单包键（置物架4+工具柜1+冰箱4+载具3+材料架1）
-    internal static readonly int[] BackpackBagIds = { 1, 2, 5, 6, 7, 8, 9, 10, 11 }; // 天赋链（含 2 登山包/8 仓管初始）
+    // 可穿背包名单（背包行数/背包负重/缩高掉落三处共用）。基线=官方背包扩容链
+    // （SurvivalPlanningComponent.BagGridBagIdsByInitialBag，1.2.24311 反汇编实证）：初始包 1/8/12
+    // 各带 3 档扩容包（12~15=退伍军人，2026-12-16 新增）+ 链外可穿的 2 野外登山包。
+    // 首次取用时并上官方 ModRuleApplier.PlayerBagIds()（官方 Mod 规则 bag.player 的「玩家背包」
+    // 口径=全部背包链并集）：官方以后加角色/改链自动跟随；取不到（旧版 interop 无此 API/异常）
+    // 退回基线。
+    internal static int[] BackpackBagIds => _backpackBagIds ??= ResolveBackpackBagIds();
+    private static int[] _backpackBagIds;
+    private static readonly int[] BackpackBagIdsBaseline = { 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
     // 柜宽白名单（十六批）：Access 双名单（ExcludeBagIds/NonStorageBagIds）挡的是页签/筛选语义，
     // 不应连带挡宽度——名单内包的格子是真储物格、宽度照 12 统一（默认 1009 中控台）。
     internal static ConfigEntry<string> SizeIncludeBagIds;
@@ -101,7 +109,7 @@ public sealed class CabinetEverywherePlugin : BasePlugin
         // ==== 高度修改批 15 键（spec §4.1 逐字；全部默认 0=恢复原生；宽度恒 12 不可改——
         // 材料架 110009 例外：2026-11-12 作者令开高度，宽保持原生 20=每行件数，不进宽度统一）====
         BackpackHeight = Config.Bind("Rail", "BackpackHeight", 0,
-            "背包行数（普通背包/野外登山包/仓管背包，含天赋加行链共 9 包统一——换包逻辑要求链上同高；原生 18；0=恢复原生；手改 cfg 最高 100（ModCenter 面板仍限 30；直接改文件须关游戏改、启动生效）；超过 30 行背包界面会明显变卡）。宽度恒 12。");
+            "背包行数（普通背包/野外登山包/仓管背包/退伍军人背包，含扩容链共 13 包统一——换包逻辑要求链上同高；官方后续新增背包自动跟随；0=恢复原生；手改 cfg 最高 100（ModCenter 面板仍限 30；直接改文件须关游戏改、启动生效）；超过 30 行背包界面会明显变卡）。宽度恒 12。");
         HeightByBag = new Dictionary<int, ConfigEntry<int>>
         {
             { 110002, Config.Bind("Rail", "Height_110002", 0, "小型置物架行数（原生 8；0=恢复原生）。宽恒 12。") },
@@ -139,7 +147,7 @@ public sealed class CabinetEverywherePlugin : BasePlugin
         UncommonHeights.SettingChanged += (object s, System.EventArgs e) => RailUi.SizeDirty = true;
         // ==== 负重批（[Burden] 区，Rail 区后 Access 区前；Burden 是 OnInit 快照→读档后对已存在容器/已穿背包生效）====
         BackpackBurden = Config.Bind("Burden", "BackpackBurden", 0,
-            "背包负重上限（公斤）。0=官方原值；范围 0~1000，写表换算 kg×1000（游戏内部单位=克，UI 显示 Kg）。对 9 个可穿背包统一生效，天赋加成照常独立叠加；改后重新读档对已穿背包生效。");
+            "背包负重上限（公斤）。0=官方原值；范围 0~1000，写表换算 kg×1000（游戏内部单位=克，UI 显示 Kg）。对全部可穿背包（13 包，官方后续新增自动跟随）统一生效，天赋加成照常独立叠加；改后重新读档对已穿背包生效。");
         CabinetUnburden = Config.Bind("Burden", "CabinetUnburden", true,
             "柜子负重解放（原独立 mod CabinetBurden 并回）：true=储物家具包负重清零（官方无负重语义，柜子界面负重条整行隐藏）；false=恢复官方原值。名单自动发现，默认排除购物车 3/轿车 4；改后重进存档对已存在容器生效。");
         System.EventHandler burdenReload = (object s, System.EventArgs e) => { Rerun = true; };
@@ -244,6 +252,28 @@ public sealed class CabinetEverywherePlugin : BasePlugin
         QuickStoreSkip.Install();
         // 关页动作标记跳过（2026-11-14 官方成本拦截）：LogicAdapter 九页无门扇出，页面已关仍全量重算
         StaleMarksGuard.Install();
+    }
+
+    private static int[] ResolveBackpackBagIds()
+    {
+        try { return UnionOfficialPlayerBags(); }
+        catch (Exception e)
+        {
+            Log.LogWarning("[CabinetEverywhere] 官方 PlayerBagIds 取不到，背包名单退回内置基线：" + e.Message);
+            return BackpackBagIdsBaseline;
+        }
+    }
+
+    /// <summary>单独成方法：旧版 interop 无此 API 时本方法 JIT 失败的异常由调用方接住。</summary>
+    private static int[] UnionOfficialPlayerBags()
+    {
+        var set = new HashSet<int>(BackpackBagIdsBaseline);
+        var official = GameCore.HotUpdate.ModRuleApplier.PlayerBagIds();
+        for (int i = 0; i < official.Count; i++) set.Add(official[i]);
+        var ids = new int[set.Count];
+        set.CopyTo(ids);
+        Array.Sort(ids);
+        return ids;
     }
 
     /// <summary>
