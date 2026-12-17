@@ -616,12 +616,12 @@ img.cfx-dicon{width:14px;height:14px;object-fit:contain;margin-right:3px;vertica
    官方 MaterialRack.html 按原生 12 行×864 视口设计、rackBody 无滚动（.rack-system 高出视口即
    createViewportFit 整页 zoom<1 缩小=变形）。行视图纯数据驱动（webui-rackrows.js render 签名
    重建、行高恒 52+gap4），滚动不破坏布局。668px=12×52+11×4 原生包络：≤12 行零滚动条零视觉差，
-   >12 行出 8px 经典滚动条（行宽 440 < 内容余量 460-8，无横向挤压）。
+   >12 行出 4px 经典滚动条（行宽 440 < 内容余量 460-4，无横向挤压）。
    本规则随 injectRailStyle 注入各 rail 场景 iframe——#rackBody 仅材料架页存在，其余页零命中。 */
 #rackBody{max-height:668px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
-#rackBody::-webkit-scrollbar{width:8px}
+#rackBody::-webkit-scrollbar{width:4px}
 #rackBody::-webkit-scrollbar-track{background:transparent}
-#rackBody::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:4px}
+#rackBody::-webkit-scrollbar-thumb{background:rgba(255,255,255,.34);border-radius:4px}
 
 
 /* 批改10 v3（2026-11-15）：`>` 滚动钮右侧空位根因——官方 syncBagTabsWidth() 给 bagTabs 设内联

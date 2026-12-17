@@ -197,7 +197,7 @@ function check(name, ok, detail) {
     const els = [...document.querySelectorAll('[data-cer-stub]')];
     return { n: els.length, allHidden: els.every((e) => e.hidden && e.style.display === 'none'), rackSys: !!document.getElementById('rackSystem') };
   });
-  check('root:stubs-host', stubs.n === 3 && stubs.allHidden && stubs.rackSys, '官方化 rackSystem 常驻 + 桩 3 全隐藏（回归） ' + JSON.stringify(stubs));
+  check('root:stubs-host', stubs.n === 7 && stubs.allHidden && stubs.rackSys, '官方化 rackSystem 常驻 + 桩 7 全隐藏（回归） ' + JSON.stringify(stubs));
 
   /* ---- ③ 回归：A→B→A 重访后入库弹窗仍活（sb/srPinRow/BackpackUI 直切装配均随官方化
      退役——B 页改 Cooking 面；bagonly 可见性已由 root:cook-sr-visible 覆盖） ---- */
