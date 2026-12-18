@@ -144,7 +144,8 @@ internal static class RailUi
     /// 不依赖各家家具构成；纸箱页签照常（ExcludeBagIds 双语义路会踢纸箱出页签，不可走）。</summary>
     internal const int PrepBagId = 1010;
 
-    /// <summary>不常用柜子高度批白名单（2026-11-15 二批扩容 17 包，正源=modcenter.json cabs）：
+    /// <summary>不常用柜子高度批白名单（2026-11-15 二批扩容 17 包 + 2026-12-18 三批选入制 6 包 OptInBagIds，
+    /// 正源=modcenter.json cabs）：
     /// 玩家实际认识/使用的家用储物柜。二批补漏（作者实机报）：10002/10005/10006=仓管角色初始
     /// 金属柜族（商店不可见但仓管家在场）；10008/10009=专属变体（女大学生储物柜原生高 4）；
     /// 1001/1002=箱子·家中收纳架1/大储物柜·家中收纳架2（混 25/1 探索场景件，与 1003 同半径——
@@ -161,12 +162,21 @@ internal static class RailUi
         10008, 10009,                                      // 专属金属柜变体 / 女大学生储物柜（原生高 4）
         10003, 2002, 3003,                                 // 工具箱/啤酒箱/纸箱堆·手推车·小拖车
         5010,                                              // 工作台抽屉基准（5012/5013=H+1/H+2 联动）
+        1015, 1016, 1017,                                 // 选入制：家中收纳架1/2/3（原生 8x6 / 8x10 / 8x10）
+        3001, 3002, 2003,                                 // 选入制：箱子 / 箱子 / 纸箱（原生 5x3 / 12x5 / 12x3）
     };
+
+    /// <summary>选入制包（2026-12-18 三批，游戏 12-17 更新适配）：未在 UncommonHeights 配置=零写——不进
+    /// ① 家中柜子宽度统一、不进高度名单恒 12 列；配置后 12 列×H（上限 100）；删行=停写并摘除 _appliedSize
+    /// 守卫缓存，内存表留到读档重建回原生（越界物品走官方读档掉落）。3001/3002/2003 与野外场景箱子共包，
+    /// 配置即全场景生效。</summary>
+    internal static readonly int[] OptInBagIds = { 1015, 1016, 1017, 3001, 3002, 2003 };
 
     /// <summary>UncommonHeights 解析缓存（"bagId:h,…"）：SizeEnginePoll 每轮头重建（5s 幂等）+
     /// SettingChanged 置脏帧级重算（与 15 键同通道）。白名单外 id 忽略（WarnOnce）；h 夹 0..100，
     /// 0=恢复原生。空串/空 map=白名单包照进高度名单但目标全 0=原生（幂等零写，与 15 键语义一致）。
-    /// 5010 走抽屉链展开（5012/5013 手输被白名单拒——只收基准键）。</summary>
+    /// 5010 走抽屉链展开（5012/5013 手输被白名单拒——只收基准键）。选入制包未配置（含清空整串）即离列，
+    /// 并摘除 _appliedSize 守卫缓存（否则帧守卫把已删包的 12xH 写回去=永不还原）。</summary>
     private static readonly Dictionary<int, int> _uncommonH = new();
     private static readonly HashSet<int> _uncommonWarned = new();
 
@@ -174,8 +184,7 @@ internal static class RailUi
     {
         _uncommonH.Clear();
         var s = CabinetEverywherePlugin.UncommonHeights?.Value;
-        if (string.IsNullOrWhiteSpace(s)) return;
-        foreach (var part in s.Split(','))
+        foreach (var part in (s ?? "").Split(','))
         {
             var seg = part.Trim();
             if (seg.Length == 0) continue;
@@ -193,7 +202,13 @@ internal static class RailUi
             if (h > CabinetHeightCap) h = CabinetHeightCap;
             _uncommonH[id] = h;
         }
+        foreach (var id in OptInBagIds)
+            if (IsOptInIdle(id)) _appliedSize.Remove(id);
     }
+
+    /// <summary>选入制包且未配置（清单无此 id 或值为 0）。</summary>
+    private static bool IsOptInIdle(int bagId) =>
+        Array.IndexOf(OptInBagIds, bagId) >= 0 && (!_uncommonH.TryGetValue(bagId, out var h) || h <= 0);
 
     internal static void SizeEnginePoll()
     {
@@ -208,12 +223,13 @@ internal static class RailUi
 
             // ① 目标包=家中柜子 + 冷链冰箱（作者 2026-11-01 复测缺陷：豪华版双门冰箱/冰柜没进 12——
             //    上一版只扫 HomeInstances=kind 'c'，冰箱是冷链电器 kind 'f' 全漏；改扫 AllContainers
-            //    并剔除 'r' 材料架/货架——行式界面且原宽可 >12，收窄=砍容量，保持原宽）
+            //    并剔除 'r' 材料架/货架——行式界面且原宽可 >12，收窄=砍容量，保持原宽；
+            //    选入制包未配置时不收（2026-12-18 三批：默认零写=原生宽，见 OptInBagIds））
             var ids = new HashSet<int>();
             foreach (var c in CabinetCatalog.AllContainers)
             {
                 if (c.Kind == 'r') continue;
-                try { if (furns.TryGetValue(c.ConfigId, out var f) && f != null && f.BagId > 0) ids.Add(f.BagId); } catch { }
+                try { if (furns.TryGetValue(c.ConfigId, out var f) && f != null && f.BagId > 0 && !IsOptInIdle(f.BagId)) ids.Add(f.BagId); } catch { }
             }
             // 高度修改批 ruling：家中无柜/目录未就绪不再整轮早退——高度名单全静态（背包/载具/抽屉/
             // 置物架/冰箱键全在 cfg），不依赖 AllContainers；宽度段目标空=零写自然跳过。
@@ -341,8 +357,9 @@ internal static class RailUi
     }
 
     /// <summary>高度段静态名单（spec §4.1 + 2026-11-12 材料架批 + 2026-11-15 不常用柜子批）：
-    /// 背包链 13 + 单包键 13（含材料架 110009）+ 抽屉三档 3 + 不常用柜子白名单 17（恒列——
-    /// 删行/清串后仍需在列才能把已改高的包写回原生，见 ResolveTargetHeight）。</summary>
+    /// 背包链 13 + 单包键 13（含材料架 110009）+ 抽屉三档 3 + 不常用柜子白名单 23（恒列——
+    /// 删行/清串后仍需在列才能把已改高的包写回原生，见 ResolveTargetHeight；选入制 6 包例外：
+    /// 未配置即离列零写，见 OptInBagIds）。</summary>
     private static IEnumerable<int> HeightTargetBags()
     {
         foreach (var id in CabinetEverywherePlugin.BackpackBagIds) yield return id;
@@ -351,7 +368,7 @@ internal static class RailUi
             foreach (var id in byBag.Keys) yield return id;
         foreach (var id in DrawerBagIds) yield return id;
         foreach (var id in UncommonBagIds) // 5010 抽屉基准已在上行（DrawerBagIds），跳过防重复枚举
-            if (Array.IndexOf(DrawerBagIds, id) < 0) yield return id;
+            if (Array.IndexOf(DrawerBagIds, id) < 0 && !IsOptInIdle(id)) yield return id;
     }
 
     /// <summary>包的目标行数：单包键/背包链直值；抽屉三档=H/H+1/H+2（升级链递进保留，spec §7）；

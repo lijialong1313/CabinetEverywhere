@@ -3721,7 +3721,13 @@
     + '.grid-wrapper::-webkit-scrollbar{width:8px}'
     + '.grid-wrapper::-webkit-scrollbar-track{background:transparent}'
     + '.grid-wrapper::-webkit-scrollbar-thumb{background:transparent}'
-    + '.bag-panel.is-storage .weight-section{display:none !important}';
+    + '.bag-panel.is-storage .weight-section{display:none !important}'
+    /* 物流箱「紧急需求」页签需求清单高度钳（2026-12-19 作者实报「军用物资箱紧急需求页面显示异常」）：
+       官方 #lgNeedPage 按「柜行数×CELL」写死 height 且无上限（@BackpackUI.html :style=gridContainerStyle('B')），
+       柜行数被本 mod 高度名单改到 100 行 ⇒ 5600px：切页签那拍整页=背包面板顶出屏上方、柜面板成满屏高
+       深色立柱（截图「右侧一条被压暗」即它）；官方切页签不适配视口，本 mod 跟校随后又把整页缩到 0.14。
+       与格区同帽 560（清单自带 overflow-y:auto，超出自身滚动）；原生小箱（行数×56<560）零影响 */
+    + '#lgNeedPage{max-height:560px}';
   function ensureNativeBp(f) {
     var doc = f.doc;
     if (!doc || !doc.head) return;
@@ -3736,7 +3742,8 @@
     var want = NATIVE_BP_CSS;
     /* data-uw 注入体版本：'0'=v1.8.12 宽地板退役（690→清除）；'2'=v1.8.13 滚动器迁移
        （.grid-container→.grid-wrapper 四规则整迁，活页旧注入体一次重写换新——拖拽坐标病）；
-       '3'=v1.9.2 滚动槽留白 12→4px（活页 '2' 注入体同路一次换新）。
+       '3'=v1.9.2 滚动槽留白 12→4px（活页 '2' 注入体同路一次换新）。2026-12-19 末尾追加 #lgNeedPage
+       高度钳不另起版本号：DLL 更新必重启游戏，不存在带旧 '3' 注入体的活页。
        缺 attr/旧值=重写；等值=幂等零写早退（harness-native-width 活迁移路同测） */
     var UW_VER = '3';
     var cur = doc.getElementById('srNativeBp');
@@ -4204,8 +4211,12 @@
         if (bPanel && bWrap) {
           var ar = aWrap.getBoundingClientRect(), br = bWrap.getBoundingClientRect();
           /* 篮子救援（同日实报）：glist 接管 A 面板后 A 格区 rect 全 0——不拿它当基准，否则 B 被
-             「对齐到视口原点」顶出屏外（harness 实测篮子面板 mt=−234~−402px） */
-          if (ar.height > 0 && ar.width > 0) {
+             「对齐到视口原点」顶出屏外（harness 实测篮子面板 mt=−234~−402px）。
+             B 侧同守卫（2026-12-19 作者实报「军用物资箱紧急需求页面显示异常」）：物流箱该页签官方把柜侧
+             格区 v-show 藏掉改显需求清单（@BackpackUI.html grid-wrapper v-show）——藏格 rect 恒全 0、
+             mt 写多少都「没对齐」：每拍 d=−A 可见中点 把柜槽往下顶一轮、容器变高再缩 zoom，观察器
+             微任务链自激不收敛（柜面板沉底出屏+整页缩没+页面卡死）。无格可对=不写，保持官方值 */
+          if (ar.height > 0 && ar.width > 0 && br.height > 0 && br.width > 0) {
             var d = ((br.top + br.bottom) - (ar.top + ar.bottom)) / 2 / zm;
             if (Math.abs(d) > 0.5) {
               var curM = parseFloat(bSlot.style.marginTop) || 0;

@@ -46,7 +46,7 @@
   var recipes = null;      /* {菜名:[vd1..vd5, id]} */
   var predPack = null;     /* {entries:[...]} */
   var iconPack = null;     /* {d0..d4:字形} 官方字形包（null=SVG 回退态） */
-  var sortDim = -1;        /* -1=默认官方序；0..3=按维降序 */
+  var sortDim = -1;        /* -1=默认（可制作在前，层内官方序）；0..3=按维降序 */
   var chipsHost = null;    /* chips 容器（复用/自建） */
   var applying = false;    /* 硬约束①：重入门卫 */
   var officialOrder = null;/* 官方最近一次渲染顺序（"默认"还原依据） */
@@ -195,8 +195,9 @@
       span.className = 'cefx-sortval';
       span.innerHTML = '<i class="cefx-ico">' + dimIcon(sortDim) + '</i>' + fmtSingle(v);
       /* 批改6②+7：有状态徽章（官方 .st-ready/.st-fill）插徽章前＝按钮左侧；材料不足行官方无徽章
-       * （stHtml=''，行尾即 book-bd）——直接 append 行尾，margin-left:auto 右推（防插到图标与菜名间） */
-      var badge = el.querySelector('.st-ready, .st-fill');
+       * （stHtml=''，行尾即 book-bd）——直接 append 行尾，margin-left:auto 右推（防插到图标与菜名间）；
+       * 并排在排队按钮（.cq-enq）与收藏星（.dish-fav）之前，保持「数值 → 填装 → 排队 → 收藏」统一序 */
+      var badge = el.querySelector('.st-ready, .st-fill, .cq-enq, .dish-fav');
       if (badge) el.insertBefore(span, badge);
       else el.appendChild(span);
     });
@@ -216,20 +217,28 @@
     d = d || doc();
     var list = q(d, SEL.bookList);
     if (!list || !recipes || applying) { renderSortVals(d); return; }
-    var items = Array.prototype.slice.call(list.children);
+    /* 同菜合并条目展开出的配方列表（.recipe-variants）不是菜谱行（行键为空）：排序时跟着它上面那一行走、
+       不单独参与——否则按属性排序时它被当「无键」垫到层尾，离开所属条目 = 看着像展不开 */
+    var items = [];
+    Array.prototype.slice.call(list.children).forEach(function (el) {
+      if (el.classList.contains('recipe-variants')) { if (items.length) items[items.length - 1].__cefxBox = el; return; }
+      items.push(el);
+    });
     if (items.length < 2) { renderSortVals(d); return; }
     renderSortVals(d); /* 行内值与序独立刷新（切维时序可能同但值必须换） */
     var offIdx = {};
     (officialOrder || items.map(rowName)).forEach(function (r, i) { offIdx[r] = i; });
     var off = function (el) { var v = offIdx[rowName(el)]; return v === undefined ? 1e9 : v; }; /* 新解锁名不在快照→垫尾 */
+    /* 分层判据（默认档、属性档共用） */
+    var tier = function (el) {
+      if (el.classList.contains('craft-locked')) return 2;                       /* 锁定垫尾 */
+      return (el.classList.contains('ready') || el.classList.contains('fillable')) ? 0 : 1; /* 可制作在前 */
+    };
     var order;
     if (sortDim < 0) {
-      order = items.slice().sort(function (a, b) { return off(a) - off(b); });
+      /* 默认档也按可制作分层，层内保持官方序——官方序不按能不能做排，纯还原官方序时材料不足的会压在最上面 */
+      order = items.slice().sort(function (a, b) { return tier(a) - tier(b) || off(a) - off(b); });
     } else {
-      var tier = function (el) {
-        if (el.classList.contains('craft-locked')) return 2;                       /* 锁定垫尾 */
-        return (el.classList.contains('ready') || el.classList.contains('fillable')) ? 0 : 1; /* 可制作在前 */
-      };
       order = items
         .map(function (el) {
           var vd = recipes[rowName(el)];
@@ -249,7 +258,12 @@
     if (cur === want) return;                                       /* 硬约束①：序未变零操作 */
     /* 硬约束②：applying 经 queueMicrotask 复位——同步复位会让紧随的观察器微任务误判官方重建 */
     applying = true;
-    try { order.forEach(function (el) { list.appendChild(el); }); }
+    try {
+      order.forEach(function (el) {
+        list.appendChild(el);
+        if (el.__cefxBox) { list.appendChild(el.__cefxBox); delete el.__cefxBox; }
+      });
+    }
     finally { queueMicrotask(function () { applying = false; }); }
   }
 
