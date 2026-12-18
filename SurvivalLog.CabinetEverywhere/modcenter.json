@@ -1,9 +1,6 @@
 {
-  "mcSpec": 2,
-  "suite": true,
-  "id": "com.local.survivallog.cabineteverywhere",
+  "mcSpec": 3,
   "display": "更好的储物柜",
-  "en": "CabinetEverywhere",
   "summary": "全容器作为制作/烹饪/酿造等取料源直达；柜子页签标签筛选与场景固定视图。高度修改：常用 14 包逐包可调 + 不常用柜子 23 种下拉补调（0=恢复原生；其中 6 种未添加时不改动、删除后重进存档还原），宽度恒 12（材料架恒 20）；缩高放不下的物品掉在脚下。",
   "usage": {
     "intro": "家里所有柜子直达各大界面：工作台做东西自动从柜子取料，烹饪、酿酒、无人机交易都能直接翻柜子；另带柜子高度调整与负重解放。",
@@ -30,189 +27,143 @@
   "groups": [
     {
       "title": "高度修改（0=恢复原生；面板背包≤30、柜子/抽屉≤100；手改 cfg 背包最高 100；宽度恒 12，材料架恒 20）",
-      "order": 1,
       "items": [
         {
           "key": "Rail:BackpackHeight",
           "label": "背包高度",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 30,
           "step": 1,
-          "order": 10,
           "note": "普通/登山/仓管/退伍军人背包共 13 包统一行数；天赋加行照常；官方后续新增背包自动跟随；面板上限 30，手改 cfg 最高 100（关游戏改，启动生效；超过 30 行会明显变卡）"
         },
         {
           "key": "Rail:Height_110002",
           "label": "小型置物架",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "原生 8",
-          "order": 20
+          "note": "原生 8"
         },
         {
           "key": "Rail:Height_110001",
           "label": "中型置物架",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "65 家具共用（含工具柜70006/烧烤架）；原生 10",
-          "order": 30
+          "note": "65 家具共用（含工具柜70006/烧烤架）；原生 10"
         },
         {
           "key": "Rail:Height_110000",
           "label": "大型置物架",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "原生 10",
-          "order": 40
+          "note": "原生 10"
         },
         {
           "key": "Rail:Height_110008",
           "label": "超大型置物架",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "原生 12",
-          "order": 50
+          "note": "原生 12"
         },
         {
           "key": "Rail:Height_10007",
           "label": "工具柜",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "家具 406；原生 7",
-          "order": 60
+          "note": "家具 406；原生 7"
         },
         {
           "key": "Rail:Height_1004",
           "label": "双门冰箱",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "12 家具共用（冰柜/食堂冰箱/冷饮柜/医用冷藏柜等）；原生 7",
-          "order": 70
+          "note": "12 家具共用（冰柜/食堂冰箱/冷饮柜/医用冷藏柜等）；原生 7"
         },
         {
           "key": "Rail:Height_115000",
           "label": "双开门冰箱",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "原生 7",
-          "order": 80
+          "note": "原生 7"
         },
         {
           "key": "Rail:Height_115001",
           "label": "冰柜",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "5 家具共用（含豪华版双门冰箱）；原生 10",
-          "order": 90
+          "note": "5 家具共用（含豪华版双门冰箱）；原生 10"
         },
         {
           "key": "Rail:Height_115005",
           "label": "大容量冰柜",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "原生 10",
-          "order": 100
+          "note": "原生 10"
         },
         {
           "key": "Rail:Height_1021",
           "label": "自行车车筐",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "原生 4",
-          "order": 110
+          "note": "原生 4"
         },
         {
           "key": "Rail:Height_1022",
           "label": "小汽车后备箱",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "原生 8",
-          "order": 120
+          "note": "原生 8"
         },
         {
           "key": "Rail:Height_1023",
           "label": "SUV后备箱",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "与门口塑料袋共用；原生 10",
-          "order": 130
+          "note": "与门口塑料袋共用；原生 10"
         },
         {
           "key": "Rail:Height_110009",
           "label": "材料架",
           "badge": "now",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 100,
           "step": 1,
-          "note": "材料种类行数（每种一行）；原生 12。宽恒 20=每行件数不可改；超过 12 行右栏纵向滚动",
-          "order": 140
+          "note": "材料种类行数（每种一行）；原生 12。宽恒 20=每行件数不可改；超过 12 行右栏纵向滚动"
         }
       ]
     },
     {
       "title": "不常用柜子高度（下拉选择添加；删除即恢复原生，带 ※ 的重进存档后还原；上限 100）",
-      "order": 2,
       "items": [
         {
           "key": "Rail:UncommonHeights",
           "label": "不常用柜子清单",
           "badge": "now",
           "type": "ucb",
-          "def": "",
-          "order": 10,
           "cabs": [
             {
               "id": 1003,
@@ -335,27 +286,20 @@
     },
     {
       "title": "负重（重进存档后生效）",
-      "order": 3,
       "items": [
         {
           "key": "Burden:BackpackBurden",
           "label": "背包负重（kg）",
           "badge": "reload",
-          "type": "int",
-          "def": 0,
           "min": 0,
           "max": 1000,
           "step": 1,
-          "order": 10,
           "note": "0=官方原值；全部可穿背包统一（13 包，官方后续新增自动跟随），天赋加成照常叠加"
         },
         {
           "key": "Burden:CabinetUnburden",
           "label": "柜子负重解放",
           "badge": "reload",
-          "type": "bool",
-          "def": true,
-          "order": 20,
           "note": "true=储物家具负重清零（负重条整行隐藏，等同冰箱）；false=恢复官方原值"
         }
       ]
