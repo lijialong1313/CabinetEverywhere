@@ -4,7 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>SurvivalLog.CabinetEverywhere</AssemblyName>
     <RootNamespace>SurvivalLog.CabinetEverywhere</RootNamespace>
-    <Version>2.3.4</Version>
+    <Version>2.4.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <DebugType>embedded</DebugType>
