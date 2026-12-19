@@ -35,10 +35,25 @@ internal static class CabinetCatalog
     private static readonly HashSet<int> NonStorageBagIds = new()
     {
         5001, 5002, 5003, 5004, 5005, 5006, 5011, // 厨房电器：燃料炉/电烤箱/微波炉/燃气灶/榨汁机/咖啡机/电火锅
-        5007, 5008, 5009, 5014, 5015, 5017, 5020, 115002, 115004, // 老鼠笼(5007小/5008中/5009大/5014超大型)/粉碎机(5015)/口粮压制机(5017)/暖房工程台(5020)/堆肥箱(115002，普通/中级/高级三变体共用)/酿酒桶(115004)
-        3001, 1050, 1008, 1009, 1060, 1014, 10001, 10004, // 围栏/吊篮/无人机货舱/无人机中控台(2026-10-17 补，与 1008 同语义)/门/窗/床/垃圾桶
-        5023, 5024, 5026, // 饲养食槽(5023禽舍/5024兽笼/5026鱼池，2026-12-16 官方新增)：Husbandry 页食槽格列数=包宽，误当柜子加宽 12 列=食槽撑出屏幕（作者实报）
+        5007, 5008, 5009, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021, 5022, 115002, 115004, // 老鼠笼/粉碎机投料接料/口粮压制槽产出/自动诱捕笼/暖房工程台/堆肥箱/酿酒桶
+        3001, 1050, 1008, 1009, 1060, 1062, 1014, 10001, 10004, 110010, // 围栏/吊篮/无人机货舱/无人机中控台/门/通信设备燃料仓/窗/床/垃圾桶
+        5023, 5024, 5026, // 饲养食槽(5023禽舍/5024兽笼/5026鱼池)
+        5028, 5030, 5101, 5102, 115006, // 自动喂食器/饲养升级暂存/房车待交/导弹车待交/调酒台
     };
+
+    internal static bool Stale;
+    internal static void MarkStale() => Stale = true;
+
+    private static bool IsFridge(GameCore.HotUpdate.Config_Furniture cfg)
+    {
+        if (cfg == null) return false;
+        try { return GameCore.HotUpdate.Battle.Logic.ItemManager.IsFridgeConfig(cfg); }
+        catch
+        {
+            try { return cfg.IsElectrical && cfg.ElectricalType == 1 && cfg.ColdRate > 0f; }
+            catch { return false; }
+        }
+    }
 
     private static List<ContainerInst> _homeInstances = new();  // 柜子子集（直达注入用）
     private static List<ContainerInst> _allContainers = new();  // 全容器（筛选用）
@@ -74,15 +89,10 @@ internal static class CabinetCatalog
             if (f == null) continue;
 
             int bagId = 0;
-            bool isElec = false; int elecType = 0; float cold = 0f;
-            try
-            {
-                bagId = f.BagId;
-                isElec = f.IsElectrical; elecType = f.ElectricalType; cold = f.ColdRate;
-            }
+            try { bagId = f.BagId; }
             catch { continue; }
 
-            bool coldChain = isElec && elecType == 1 && cold > 0f; // 与原生 CollectFridges 同判定
+            bool coldChain = IsFridge(f);
             bool want;
             if (includeCfg.Contains(pair.Key)) want = true;
             // 配置层与运行时门槛（RefreshHomeInstances）同查双名单：cfg 默认值改了也盖不掉
@@ -106,8 +116,9 @@ internal static class CabinetCatalog
     {
         66196,                                    // 染料桶（与纸箱共用包）
         330, 384, 389, 9126,                      // 材料堆四变体（角色专属）
-        313, 80033, 80164,                        // 自制工具台三变体（非储物同名）
+        313, 80033, 80164, 80158, 322,            // 自制工具台三变体 / 工具台 / 工具桌
         1026, 42033,                              // 载具：自行车/旧SUV
+        922, 923, 43001, 43003,                   // 军用物资箱/垃圾桶/宠物食盆/自动喂食器
     };
 
     /// <summary>日志用：全部候选家具的 id/名称/BagId（含被默认排除的置物架提示）。</summary>
@@ -150,11 +161,14 @@ internal static class CabinetCatalog
             var extraNames = new List<string>(); // 不在原生枚举结果里的（楼层过滤导致），日志用
             int withBagCount = 0;
 
-            Il2CppSystem.Collections.Generic.List<GameCore.HotUpdate.Battle.Logic.Furniture> withBag = null;
-            try { withBag = am.GetFurnituresWithBag(mapId, true, false, false); } catch { }
             var nativeIds = new HashSet<long>();
-            if (withBag != null)
-                foreach (var f in withBag) { long v = 0; try { v = f.InstanceId; } catch { } if (v != 0) nativeIds.Add(v); }
+            if (!_instanceLogged)
+            {
+                Il2CppSystem.Collections.Generic.List<GameCore.HotUpdate.Battle.Logic.Furniture> withBag = null;
+                try { withBag = am.GetFurnituresWithBag(mapId, true, false, false); } catch { }
+                if (withBag != null)
+                    foreach (var f in withBag) { long v = 0; try { v = f.InstanceId; } catch { } if (v != 0) nativeIds.Add(v); }
+            }
 
             for (int i = 0; i < agentList.Count; i++)
             {
@@ -189,9 +203,7 @@ internal static class CabinetCatalog
                 }
 
                 // 类别+标签（仅对通过门槛的家中容器读——组件字典索引/电器属性最贵，放最后）
-                bool isElec = false; int elecType = 0; float cold = 0f;
-                try { if (cfg != null) { isElec = cfg.IsElectrical; elecType = cfg.ElectricalType; cold = cfg.ColdRate; } } catch { }
-                bool coldChain = isElec && elecType == 1 && cold > 0f; // 与原生 CollectFridges 同判定
+                bool coldChain = IsFridge(cfg);
                 bool rack = HasComponent(furn, typeof(GameCore.HotUpdate.Battle.Logic.MaterialRackComponent));
                 char kind = rack ? 'r' : (coldChain ? 'f' : 'c');
 
@@ -318,6 +330,7 @@ internal static class CabinetCatalog
                 CabinetEverywherePlugin.Log.LogInfo(
                     $"[CabinetEverywhere] 家中柜子实例 {fresh.Count} 个：{string.Join("、", names)}（进入烹饪/老鼠笼/酿酒界面时自动注入页签）");
             }
+            Stale = false;
         }
         catch (Exception e)
         {

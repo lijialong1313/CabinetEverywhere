@@ -162,11 +162,11 @@ public sealed class CabinetEverywherePlugin : BasePlugin
             "烹饪界面改造：菜谱书属性排序标签（饱腹/心态/精力/生命）+这一锅产出属性区间。");
         IncludeFurnitureIds = Config.Bind("Access", "IncludeFurnitureIds", "",
             "追加的家具 ConfigId（逗号分隔，强制加入）。");
-        ExcludeFurnitureIds = Config.Bind("Access", "ExcludeFurnitureIds", "313,80033,80164,1026,42033,66196,330,384,389,9126",
-            "排除的家具 ConfigId（优先级最高）。默认排除：313/80033/80164自制工具台（非储物，同名三个变体）；载具 1026自行车/42033旧SUV；66196染料桶、330/384/389/9126材料堆（四个变体）——功能容器或角色专属，与纸箱/自制工具台共用包只能按家具排除（2026-10-17 作者实测日志实锤）。1024购物塑料袋/1025购物车/1027小汽车/1028SUV 2026-11-01 作者令撤出排除（收录为柜子，进直达页签/筛选）。");
+        ExcludeFurnitureIds = Config.Bind("Access", "ExcludeFurnitureIds", "313,80033,80164,80158,322,1026,42033,66196,330,384,389,9126,922,923,43001,43003",
+            "排除的家具 ConfigId（优先级最高）。默认排除：313/80033/80164/80158/322工具台与工具桌；载具 1026自行车/42033旧SUV；66196染料桶、330/384/389/9126材料堆（四个变体）；922军用物资箱、923垃圾桶、43001宠物食盆、43003自动喂食器。1024购物塑料袋/1025购物车/1027小汽车/1028SUV 2026-11-01 作者令撤出排除（收录为柜子，进直达页签/筛选）。");
         ExcludeBagIds = Config.Bind("Access", "ExcludeBagIds",
-            "1008,1009,1014,1050,1060,10001,10004,3001,115002,115004,5001,5002,5003,5004,5005,5006,5007,5008,5009,5011,5014,5015,5017,5020,5023,5024,5026",
-            "排除的 BagId（整包系排除）。默认排除非储物容器：厨房电器(5001燃料炉/5002电烤箱/5003微波炉/5004燃气灶/5005榨汁机/5006咖啡机/5011电火锅)、老鼠笼(5007小/5008中/5009大/5014超大型)、粉碎机(5015)、口粮压制机(5017)、暖房工程台(5020)、堆肥箱(115002，普通/中级/高级三变体共用)、酿酒桶(115004)、饲养食槽(5023禽舍/5024兽笼/5026鱼池，界面食槽格列数=包宽，加宽会撑出屏幕)、围栏及场景搜刮容器(3001)、吊篮(1050)、无人机货舱(1008)/无人机中控台(1009，2026-10-17 作者实测补)、门(1060)、窗(1014)、床(10001)、垃圾桶(10004)。其余带储物包家具默认全部生效。");
+            "1008,1009,1014,1050,1060,1062,10001,10004,3001,110010,115002,115004,115006,5001,5002,5003,5004,5005,5006,5007,5008,5009,5011,5014,5015,5016,5017,5018,5019,5020,5021,5022,5023,5024,5026,5028,5030,5101,5102",
+            "排除的 BagId（整包系排除）。默认排除非储物容器：厨房电器(5001燃料炉/5002电烤箱/5003微波炉/5004燃气灶/5005榨汁机/5006咖啡机/5011电火锅)、老鼠笼(5007-5009/5014)、粉碎机(5015投料/5016接料)、口粮压制机(5017槽/5018产出)、自动诱捕笼(5019/5021/5022)、暖房工程台(5020)、堆肥箱(115002)、酿酒桶(115004)、调酒台(115006)、饲养食槽(5023禽舍/5024兽笼/5026鱼池)、自动喂食器(5028)、饲养升级暂存(5030)、房车/导弹车待交(5101/5102)、围栏及场景搜刮容器(3001)、吊篮(1050)、无人机货舱(1008)/中控台(1009)、门(1060)、通信设备燃料仓(1062)、窗(1014)、床(10001)、垃圾桶(10004/110010)。其余带储物包家具默认全部生效。");
         FilterEnable = Config.Bind("Filter", "Enable", true,
             "标签筛选总开关：关闭后不注入筛选（场景视图也一并失效，容器页签全部显示）。");
         FilterEnable.SettingChanged += (object s, System.EventArgs e) => { Rerun = true; };
@@ -241,6 +241,8 @@ public sealed class CabinetEverywherePlugin : BasePlugin
         // 置事件位，AccessTicker.Update 每帧 CookingFx.FastPoll 消费——开界面/换食材后区间与排序
         // 数值帧级推送（治 0.5s 轮询可感延迟；TradeFxRefreshHook 同款架构）
         CookingFxRefreshHook.Install();
+        TabInjector.InstallOpenHooks();
+        BartendGlobal.Install();
         // 尺寸抢写钩（读档掉物品修复 2026-11-12）：读档表回原生+物品按原生校验越界官方掉落
         // ——ItemManager 启动族 prefix 抢写 + 帧级 SizeGuard 守卫（RailUi.FastPoll）
         SizeGuardHook.Install();
@@ -346,6 +348,7 @@ internal sealed class AccessTicker : MonoBehaviour
                 string openPage = RailData.ActivePageCached();
                 if (!string.Equals(openPage, _lastOpenPage, StringComparison.Ordinal))
                 {
+                    if (_lastOpenPage == "BackpackUI") CabinetCatalog.MarkStale();
                     _lastOpenPage = openPage;
                     if (openPage != null && !CabinetEverywherePlugin.Rerun) SlowPass(false);
                 }
@@ -407,6 +410,7 @@ internal sealed class AccessTicker : MonoBehaviour
         // 在 BasketGlist.Poll 首行；产出 BasketJson/Dirty 由 RailData 契约（ctx.basket）携带推出，
         // 非独立通道；须先于 RailUi.Tick（同帧 BuildJson 取到新鲜值）
         BasketGlist.Poll();
+        LogisticsGlist.Poll();
 
         // CERail 数据推送（T6 的 bootstrap 注入循环与探活 ForceRepublish 已并入 Tick）：
         // 门控在 RailUi.Tick 内（无场景/未脏不推），常态空转零开销
@@ -450,7 +454,8 @@ internal sealed class AccessTicker : MonoBehaviour
         // 3) 统一容器扫描：单遍产出 AllContainers（全容器+标签，页签/筛选用）+ HomeInstances（柜子子集，
         //    直达注入用）；4) 容器行/背包容量元数据
         CabinetCatalog.RefreshHomeInstances();
-        RailData.RefreshMeta();
+        if (full) RailData.RefreshMeta();
+        else RailData.RecomputeCaps();
         if (full) RailData.ForceRepublish(); // cfg 视图/glist 门变更→推送范围变→强制重推一包
         return true;
     }

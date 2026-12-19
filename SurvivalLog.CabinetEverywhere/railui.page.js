@@ -5183,6 +5183,7 @@
         if (f.mo) { try { f.mo.disconnect(); } catch (e) { } }
         f.mo = null; f.doc = null;
         if (f.badgeMO) { try { f.badgeMO.disconnect(); } catch (e) { } f.badgeMO = null; } /* 火苗角标 MO 同废（旧文档格树已不可达） */
+        if (f.lgTabMO) { try { f.lgTabMO.disconnect(); } catch (e) { } f.lgTabMO = null; }
         if (TABS[key]) delete TABS[key]; /* T9：新文档旧页签缓存作废（forge/解 active 宁可不切也不错切） */
       }
       if (!f.doc && !attachFrame(f)) continue;
@@ -5520,7 +5521,7 @@
     /* 篮子救援 glist（basket spec §5.2）：BackpackUI 篮子模式宿主=A 侧 .bag-panel（B 侧
        is-basket-panel=官方面板不动区）。gate 已确保只在篮子态进场（非篮子单 .bag-panel 形态
        glistOn=false 不会走到此）；选择器兜底「无 basket 类的 bag-panel」=非篮子形态也不误占 */
-    if (f.key === 'BackpackUI') return f.doc.querySelector('.backpack-container .bag-panel:not(.is-basket-panel)');
+    if (f.key === 'BackpackUI') return f.doc.querySelector('.backpack-container .bag-panel:not(.is-storage):not(.is-basket-panel)');
     return null; /* DyePanel 等其余页：rail 未装=宿主未就绪（头部 railIn 检查已覆盖在位态） */
   }
   /* （终审 M7 附：glistFrameOf 死代码移除） */
@@ -5669,9 +5670,86 @@
     return '<span class="srg-use">' + r.uses + '/' + r.usesMax + '</span>' +
       '<div class="srg-use-bar"><div class="srg-use-bar-fill" style="transform:scaleX(' + ratio + ');background:' + glistUseBarColor(r.uses, r.usesMax) + '"></div></div>';
   }
+  function isLogisticsGlist(key) {
+    return key === 'BackpackUI' && !!(store.ctx && store.ctx.logistics);
+  }
+  function logisticsTabOf(f) {
+    try {
+      var su = f && f.doc ? nbVueSu(f.doc) : null;
+      if (su && su.logisticsBTab !== undefined) return refVal(su.logisticsBTab) === 1 ? 1 : 0;
+    } catch (e) { }
+    try {
+      var np = f && f.doc ? f.doc.getElementById('lgNeedPage') : null;
+      if (np && np.style && np.style.display !== 'none') return 1;
+    } catch (e) { }
+    return 0;
+  }
+  function glistTargetName(f) {
+    if (isLogisticsGlist(f.key)) return logisticsTabOf(f) === 1 ? '紧急需求' : '军用物资箱';
+    return GLIST[f.key].target;
+  }
+  function glistLSel(f) {
+    var sel = GLCLR[f.key];
+    if (sel == null) return null;
+    var lg = store.ctx && store.ctx.logistics;
+    var themes = (lg && lg.themes) || [];
+    for (var i = 0; i < themes.length; i++) if (themes[i].id === sel) return sel;
+    return null;
+  }
+  function glistLogisticsVal(lg, r) {
+    var k = glistAidScoreKey(r);
+    var v = lg && lg.vals ? lg.vals[k] : null;
+    if (v != null && v > 0) return Math.round(v * 10) / 10;
+    return glistAidPieceVal(r) || 0;
+  }
+  function glistLogisticsChips(f) {
+    var lg = store.ctx && store.ctx.logistics;
+    if (!lg) return '';
+    if (logisticsTabOf(f) === 1) return '<span class="srg-chip on lock">⚡ 仅紧急需求</span>';
+    var sel = glistLSel(f), themes = lg.themes || [], h = '';
+    for (var i = 0; i < themes.length; i++) {
+      var t = themes[i];
+      h += '<span class="srg-chip' + (sel === t.id ? ' on' : '') + '" data-c="' + t.id + '">' + esc(t.name || ('#' + t.id)) + '</span>';
+    }
+    return h + '<span class="srg-plaque">💲 按交易价值 ↓</span>';
+  }
+  function glistLogisticsRows(f, rows) {
+    var lg = store.ctx && store.ctx.logistics;
+    if (!lg) return rows;
+    var out = [], i;
+    if (logisticsTabOf(f) === 1) {
+      var needs = lg.needs || {};
+      for (i = 0; i < rows.length; i++) if (needs[rows[i].cfg] > 0) out.push(rows[i]);
+      out.sort(function (a, c) {
+        return ((needs[c.cfg] || 0) - (needs[a.cfg] || 0)) || (glistLogisticsVal(lg, c) - glistLogisticsVal(lg, a)) || glistTie(a, c);
+      });
+      return out;
+    }
+    var sel = glistLSel(f), ct = lg.cfgThemes || {};
+    for (i = 0; i < rows.length; i++) {
+      var ts = ct[rows[i].cfg];
+      if (!ts || !ts.length) continue;
+      if (sel != null && ts.indexOf(sel) < 0) continue;
+      out.push(rows[i]);
+    }
+    out.sort(function (a, c) { return (glistLogisticsVal(lg, c) - glistLogisticsVal(lg, a)) || glistTie(a, c); });
+    return out;
+  }
   function glistAttrLines(f, r) {
     var lines = [];
     if (r.uses != null && r.usesMax > 1) lines.push('使用次数：' + r.uses + '/' + r.usesMax); /* 批改#4 */
+    if (isLogisticsGlist(f.key)) {
+      var lg = store.ctx && store.ctx.logistics, lic = ICFG[r.cfg];
+      lines.push('类型：' + (lic ? lic.cat : '—'));
+      if (logisticsTabOf(f) === 1) {
+        var nd = lg && lg.needs ? (lg.needs[r.cfg] || 0) : 0;
+        if (nd > 0) lines.push('紧急需求还需：' + nd + ' 件');
+      } else {
+        var lv = glistLogisticsVal(lg, r);
+        if (lv > 0) lines.push('单件交易价值：' + lv);
+      }
+      return lines;
+    }
     if (GLIST[f.key].badge === 'aid') {
       /* 篮子三态属性行（basket spec §5.2 悬停=贡献说明）：类型+实时贡献（scores 联动）/禁入 */
       var bkt = store.ctx && store.ctx.basket, ic = ICFG[r.cfg];
@@ -5705,7 +5783,7 @@
     t.innerHTML = '<div class="srg-tip-name">' + esc(r.name) + '</div>' +
       glistAttrLines(f, r).map(function (l) { return '<div>' + esc(l) + '</div>'; }).join('') +
       '<div>来源：' + srcs.join(' · ') + '</div>' +
-      '<div class="srg-tip-hint">左键 = 详情 · 右键 = 移 1 件到' + GLIST[f.key].target + '</div>';
+      '<div class="srg-tip-hint">左键 = 详情 · 右键 = 移 1 件到' + glistTargetName(f) + '</div>';
     t.style.display = 'block'; glW(); /* 显式 block：'' 会回落 CSS display:none（inline 置空=隐藏回流） */
     glistMoveTip(f, e);
   }
@@ -5806,7 +5884,12 @@
     /* 在途登记只覆盖 cmdOut 三路（feed/basketPut/take——经 C# 队列+推送往返，窗口内重发同叠=
        noitem 假报）；bag 源官方回放（ITEM_CLICK/MOUSE_ADD）即时直达不登记（RB-F6 教训：
        误登记会把后续行选叠挤到异键上，且官方对失效 id 自校验无 mod 文案） */
-    if (D.feed === 'fuel') {
+    if (isLogisticsGlist(f.key)) {
+      var ltab = logisticsTabOf(f);
+      inf.ids[pick.id] = 1; inf.at = Date.now(); inf.rev = store.rev;
+      cmdOut('logisticsPut', { owner: pick.srcKey === 'bag' ? store.bag : Number(pick.srcKey), item: pick.id, ev: ltab === 1 ? 'need' : 'box' });
+      glistToast(f, '已放 1 件 ' + r.name + ' → ' + (ltab === 1 ? '紧急需求' : '军用物资箱') + '（取自 ' + srcName + '）');
+    } else if (D.feed === 'fuel') {
       inf.ids[pick.id] = 1; inf.at = Date.now(); inf.rev = store.rev;
       cmdOut('feed', { owner: pick.srcKey === 'bag' ? store.bag : Number(pick.srcKey), item: pick.id });
       glistToast(f, '已送出 1 件 ' + r.name + ' → ' + D.target + '（取自 ' + srcName + '）'); /* 送出≠已入：失败经 ctx.feedFail 面（终审 I1/I2） */
@@ -5881,6 +5964,7 @@
       if (isReactorFuel(f.key)) return '<span class="srg-chip on lock">☢ 仅腐肉</span><span class="srg-plaque">☢ 按辐射值 ↓</span>';
       return '<span class="srg-chip on lock">🔥 仅可燃物</span><span class="srg-plaque">🔥 按热值 ↓</span>';
     }
+    if (isLogisticsGlist(f.key)) return glistLogisticsChips(f);
     if (GLIST[f.key].badge === 'aid') return glistBasketChips(f); /* 篮子三态（basket spec §5.2） */
     /* rat-brew（spec §5.3）：brew 无 chips 仅常驻排序牌；rat=双 tab 单选（作者令 v2.2.5：
        食物/老鼠，默认食物——食物=排除猎物+饱腹降序牌；老鼠=只猎物先见序无牌） */
@@ -5901,7 +5985,16 @@
     }
     return h + '<span class="srg-plaque">💧 按色素值 ↓</span>';
   }
-  function glistBadgeHtml(key, r) {
+  function glistBadgeHtml(key, r, f) {
+    if (isLogisticsGlist(key)) {
+      var lg = store.ctx && store.ctx.logistics;
+      if (logisticsTabOf(f) === 1) {
+        var nd = lg && lg.needs ? (lg.needs[r.cfg] || 0) : 0;
+        return nd > 0 ? '<span class="srg-badge srg-aid" title="紧急需求还需 ' + nd + ' 件">需 ' + nd + '</span>' : '';
+      }
+      var lv = glistLogisticsVal(lg, r);
+      return lv > 0 ? '<span class="srg-badge srg-sortv" title="单件交易价值">💲 ' + lv + '</span>' : '';
+    }
     if (GLIST[key].badge === 'aid') { /* 篮子：分值徽章=ctx.basket.scores（渲染层接，篮子内容变化即联动 21→6）——
        先于 !r.badge 守卫：aid 行聚合无 badge（分值属场景态非物品属性）；nowish 无分值时
        降级显示手动排序键行值（实机批改#4：排序时行右无值） */
@@ -6082,7 +6175,7 @@
     return '<div class="srg-ico' + (r.fuel ? ' is-fuel' : '') + '">' + (r.ico ? '<img src="' + esc(r.ico) + '" alt="" aria-hidden="true" draggable="false" style="width:26px;height:26px;object-fit:contain;pointer-events:none">' : '') + glistUsesHtml(r) + '</div>' +
       '<div class="srg-main"><div class="srg-name">' + (r.colorId != null && dotHex ? '<i class="srg-cdot" style="background:' + esc(dotHex) + '"></i>' : '') + esc(r.name) + '</div>' +
       '<div class="srg-src">' + src + '</div></div>' +
-      '<div class="srg-right">' + glistBadgeHtml(f.key, r) + '<span class="srg-count">x' + r.total + '</span></div>';
+      '<div class="srg-right">' + glistBadgeHtml(f.key, r, f) + '<span class="srg-count">x' + r.total + '</span></div>';
   }
   function glistRender(f) {
     var p = f.doc.getElementById('srgPanel');
@@ -6103,8 +6196,9 @@
       });
       rows = cr;
     }
-    /* 篮子三态：类别单选过滤+排序（basket spec §5.2；置于搜索过滤前=先类别后搜索同染料序） */
-    if (GLIST[f.key].badge === 'aid') rows = glistBasketRows(f, rows);
+    /* 篮子三态 / 军用物资箱：过滤+排序（置于搜索过滤前） */
+    if (isLogisticsGlist(f.key)) rows = glistLogisticsRows(f, rows);
+    else if (GLIST[f.key].badge === 'aid') rows = glistBasketRows(f, rows);
     /* rat 双 tab（v2.2.7 作者令）：食物 tab=排除猎物（含死体）；猎物 tab=只猎物（活死都收，
        活/死异名异 cfg 天然拆行）+压角标。渲染层过滤（GL_MEMO 按 rev 记忆不随 tab 失效）。
        计数本地变量（不写 a.hiddenCount——记忆对象禁污染）供 footR 换算 */
@@ -6131,7 +6225,7 @@
       var catAttr = bkt ? ' data-cat="' + (ICFG[r.cfg] ? ICFG[r.cfg].catId : 0) + '"' : '';
       h += '<div class="srg-row' + dimCls + '" data-i="' + j + '" data-key="' + esc(r.key) + '"' + catAttr + ' title="' + (dimCls ? '篮子不收这件' : '') + '">' + inner + '</div>';
     }
-    if (!rows.length) h = '<div class="srg-empty">无匹配物品</div>';
+    if (!rows.length) h = '<div class="srg-empty">' + ((isLogisticsGlist(f.key) && logisticsTabOf(f) === 1 && !q) ? '当前无需要的紧急需求物品' : '无匹配物品') + '</div>';
     var pieces = 0, srcSet = {};
     for (var m = 0; m < rows.length; m++) { pieces += rows[m].total; for (var s2 = 0; s2 < rows[m].srcs.length; s2++) srcSet[rows[m].srcs[s2][0]] = 1; }
     var footL = '<b>' + rows.length + '</b> 种 · <b>' + pieces + '</b> 件 · 来源 <b>' + Object.keys(srcSet).length + '</b> 处（含背包）';
@@ -6150,6 +6244,7 @@
     /* v2.2.5：rat 双 tab 提示行随 tab 换右键目标——老鼠 tab=官方路由（笼位优先，满入食物仓） */
     var hintTxt = '';
     if (GLIST[f.key].badge === 'sat') hintTxt = '悬停=物品信息 · 左键=详情 · 右键行=移 1 件' + (GLCLR[f.key] === 'mouse' ? '至笼位（满则食物仓）' : '至' + GLIST[f.key].target) + ' · 搜索即时过滤';
+    else if (f.key === 'BackpackUI') hintTxt = '悬停=物品信息 · 左键=详情 · 右键行=移 1 件至' + glistTargetName(f) + ' · 搜索即时过滤';
     var sig = chips + '\u0001' + h + '\u0001' + footL + '\u0001' + footR + '\u0001' + hintTxt;
     if (GL_SIG[f.key] === sig) return;
     GL_SIG[f.key] = sig;
@@ -6338,6 +6433,20 @@
       }
       glBadgeFuel(f);
     }
+    if (isLogisticsGlist(f.key)) {
+      var lgNeedEl = f.doc.getElementById('lgNeedPage');
+      if (lgNeedEl && (!f.lgTabMO || f.lgTabMO.__srgEl !== lgNeedEl)) {
+        try {
+          if (f.lgTabMO) { try { f.lgTabMO.disconnect(); } catch (e2) { } }
+          f.lgTabMO = new MutationObserver(function () { try { glistRender(f); } catch (e3) { } });
+          f.lgTabMO.__srgEl = lgNeedEl;
+          f.lgTabMO.observe(lgNeedEl, { attributes: true, attributeFilter: ['style'] });
+        } catch (e) { f.lgTabMO = null; }
+      }
+    } else if (f.lgTabMO) {
+      try { f.lgTabMO.disconnect(); } catch (e) { }
+      f.lgTabMO = null;
+    }
   }
   function glistTeardown(f) {
     var doc = f.doc; if (!doc) return;
@@ -6364,6 +6473,7 @@
       if (GLIST[f.key] && host.classList && host.classList.contains('srg-plain')) { try { host.classList.remove('srg-plain'); } catch (e) { } } /* 2026-11-12：两页 rail 化后 #srp 也可能挂类（rail 随后由 unmountRail 整件摘，此处摘=双保险） */
     }
     if (f.badgeMO) { try { f.badgeMO.disconnect(); } catch (e) { } f.badgeMO = null; } /* 火苗角标 MO 随拆（格树观察=面板拆净即无意义） */
+    if (f.lgTabMO) { try { f.lgTabMO.disconnect(); } catch (e) { } f.lgTabMO = null; }
     if (BAGTABS[f.key]) {
       var gw = doc.getElementById('srgGridScroll');
       var ggrid = doc.getElementById('backpackGrid');
@@ -6393,7 +6503,8 @@
           if (fp && !fp.classList.contains('srg-gridmode')) {
             var bt = btOf(store.ctx.page);
             /* 篮子场景失败码走篮子口径文案（basket spec §5.1 四码；其余页原路） */
-            if (store.ctx.basket) glistToast(FRAMES[fi], ({ full: '篮子满了，放不下了', forbid: '篮子不收这件', bagfull: '背包满了，先腾出空位', noitem: '物品已经不在了', nomove: '没能放进篮子' })[ff] || '转移失败');
+            if (store.ctx.logistics) glistToast(FRAMES[fi], ({ full: '该紧急需求已凑齐', forbid: '物资箱不收这件', bagfull: '背包满了，先腾出空位', noitem: '物品已经不在了', nomove: '没能放进物资箱' })[ff] || '转移失败');
+            else if (store.ctx.basket) glistToast(FRAMES[fi], ({ full: '篮子满了，放不下了', forbid: '篮子不收这件', bagfull: '背包满了，先腾出空位', noitem: '物品已经不在了', nomove: '没能放进篮子' })[ff] || '转移失败');
             else if (isReactorFuel(fk)) glistToast(FRAMES[fi], ff === 'full' ? '燃料槽已满' : (ff === 'notfuel' ? '仅接受腐肉' : (FG_FAIL_TEXT[ff] || '转移失败')));
             else glistToast(FRAMES[fi], ff === 'full' ? (bt ? bt.fullText : '料槽已满') : (FG_FAIL_TEXT[ff] || '转移失败'));
             store.ctx.feedFail = '';

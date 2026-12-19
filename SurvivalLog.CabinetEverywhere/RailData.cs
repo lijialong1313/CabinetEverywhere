@@ -330,7 +330,7 @@ internal static class RailData
         long bag = _bagOwner > 0 ? _bagOwner : ResolveBagOwner(null);
         bool fullHouse = sc != null && (sc.Page == "GreenhouseBuild"
             || GlistOnOf(sc.Page)                       // 五列表页：全屋按页筛后的子集（spec §C）
-            || (sc.Page == "BackpackUI" && BasketGlist.BasketSceneOn())); // 吊栏窗：全屋按需求类别筛（spec §D；直读门治 BasketOn 开关窗沿陈旧）
+            || (sc.Page == "BackpackUI" && (BasketGlist.BasketSceneOn() || LogisticsGlist.SceneOn()))); // 吊栏窗/军用物资箱：全屋按规则筛
         long cur = CurrentOwnerOf(sc);
         RailScope.Compose(bag, cur, _ctnOwnerIds, false, fullHouse, fill);
     }
@@ -340,8 +340,9 @@ internal static class RailData
     /// HiddenKinds=「已隐藏 N 种」计数（跨 owner 共享，含 Drop=false 将被 JS 列表态藏掉的行）。</summary>
     internal sealed class RowFilterCtx
     {
-        public string Page;                 // 五页场景键，或 "basket"
+        public string Page;                 // 五页场景键，或 "basket" / "logistics"
         public bool IsReactor;              // 核电站控制台（ElectricalFurnitureId == 99008）：只留三种腐肉
+        public bool IsLogistics;            // 军用物资箱
         public HashSet<int> BasketCats;     // basket：允许类别集（null=非 basket）
         public bool Drop;
         public HashSet<string> HiddenKinds;
@@ -371,6 +372,8 @@ internal static class RailData
                 BasketCats = new HashSet<int>(RailGlistRule.BasketAllowedCats(BasketGlist.Mode, BasketGlist.WishCats, BasketGlist.CrisisCat)),
                 HiddenKinds = hiddenKinds,
             };
+        if (sc.Page == "BackpackUI" && LogisticsGlist.SceneOn())
+            return new RowFilterCtx { Page = "logistics", IsLogistics = true };
         if (GlistOnOf(sc.Page))
             return new RowFilterCtx
             {
@@ -464,7 +467,7 @@ internal static class RailData
     /// </summary>
     internal static bool ItemsDirty()
     {
-        return Dirty.ScopedDirty(_scopeCache) || _ctxDirty || _forcePending || _tidyFailPending || BasketGlist.Dirty;
+        return Dirty.ScopedDirty(_scopeCache) || _ctxDirty || _forcePending || _tidyFailPending || BasketGlist.Dirty || LogisticsGlist.Dirty;
     }
 
     // ---- 页面态快检（原 ComputeSig 元数据项的事件化替身；RailUi.FastPoll 每帧调）----
@@ -488,6 +491,8 @@ internal static class RailData
         sig = sig * 31 + _bagOwner;
         sig = sig * 31 + cur;                    // 当前容器跟随：官方切页签→翻→重推
         sig = sig * 31 + _ctnOwnerIds.Length;    // 柜名单增删→范围变→重推
+        sig = sig * 31 + (BasketGlist.LiveFast() ? 1 : 0);
+        sig = sig * 31 + (LogisticsGlist.LiveFast() ? 1 : 0);
         if (sig != _lastCtxSig)
         {
             _lastCtxSig = sig;
@@ -521,6 +526,7 @@ internal static class RailData
     {
         _bagOwner = 0;
         RailGround.Reset(); // 地面：家图判定缓存随档失效（mapId→IsHomeMap 语义换档变）
+        LogisticsGlist.Reset();
         _forcePending = true;
         _tidyFailPending = false;
         RailCommands.AbortStoreTask(); // 入库任务基于旧 OwnerCache 快照，换档后无意义：静默丢弃（方案 A 终案）
@@ -705,13 +711,16 @@ internal static class RailData
         // 愿望/危机变化而物品不变时由 BasketGlist.Dirty 并入 ItemsDirty 触发重推（推出即清）
         if (sc?.Page == "BackpackUI")
         {
-            // 首包同步取数（批改#6：原 0.5s 轮询产出 BasketJson+600ms 余波节流=chips 迟到约
-            // 1s——Poll 幂等（sig 门+静置早退），在此直调=开窗首包即带 ctx.basket 零等待）
             BasketGlist.Poll();
             bool bktLive = BasketGlist.BasketSceneOn();
-            sb.Append(",\"glistOn\":").Append(bktLive ? "true" : "false");
+            bool logLive = !bktLive && LogisticsGlist.SceneOn();
+            if (logLive) LogisticsGlist.Poll(true);
+            else LogisticsGlist.Poll(false);
+            sb.Append(",\"glistOn\":").Append((bktLive || logLive) ? "true" : "false");
             if (bktLive && BasketGlist.BasketJson != null)
                 sb.Append(",\"basket\":").Append(BasketGlist.BasketJson);
+            if (logLive && LogisticsGlist.LogisticsJson != null)
+                sb.Append(",\"logistics\":").Append(LogisticsGlist.LogisticsJson);
         }
         // rat-brew glist 注释段已并入上方五页恒 true 块（2026-11-16 开关退役批）。
         // dyePal（染料桶色素排序批）：颜色板页条件字段——DyePaletteRules.PanelDyeItems（官方面板
@@ -828,7 +837,7 @@ internal static class RailData
         sb.Append('}');
         // 页脚「已隐藏 N 种」：C# 推送前滤掉+当前柜/背包将被 JS 藏掉的行，按种计数随包回传
         // （吊栏无页脚计数——篮子行为「全部可见」，类别预筛即全部内容）。
-        if (flt != null && flt.BasketCats == null)
+        if (flt != null && flt.BasketCats == null && !flt.IsLogistics)
             sb.Append(",\"glistHidden\":").Append(hiddenKinds.Count);
         sb.Append('}');
 
@@ -836,6 +845,7 @@ internal static class RailData
         _tidyFailPending = false; // 推出即清（一次性标志）
         _feedFailPending = null;  // 同上（feed 失败码随本包带出即清）
         BasketGlist.Dirty = false; // 篮子沿同款：ctx.basket 已随本包带出即清（ItemsDirty 并入位）
+        LogisticsGlist.Dirty = false;
         _rev++;
         Dirty.Clear();     // 组装完成：事件脏清（其后新事件重新标；瞬态早退由 _forcePending 保重试）
         _ctxDirty = false; // 页面态沿同点清
@@ -967,6 +977,57 @@ internal static class RailData
             }
         }
         catch { }
+    }
+
+    internal static List<(int Cfg, int Uses, int UsesMax, GameCore.HotUpdate.Battle.Logic.ItemData Sample)> LogisticsItemSamples()
+    {
+        var order = new List<(int, int, int, GameCore.HotUpdate.Battle.Logic.ItemData)>();
+        var seen = new HashSet<(int, int, int)>();
+        var oc = ItemMgr()?.OwnerCache;
+        if (oc != null)
+        {
+            CollectSamples(oc, ResolveBagOwner(null), seen, order);
+            var owners = CtnOwnerIds();
+            for (int i = 0; i < owners.Count; i++) CollectSamples(oc, owners[i], seen, order);
+        }
+        var drops = RailGround.HomeDrops();
+        for (int i = 0; i < drops.Count; i++)
+        {
+            GameCore.HotUpdate.Battle.Logic.ItemData it = null;
+            try { it = drops[i]?.Item; } catch { }
+            AddSample(it, seen, order);
+        }
+        return order;
+    }
+
+    private static void CollectSamples(
+        Il2CppSystem.Collections.Generic.Dictionary<long, Il2CppSystem.Collections.Generic.Dictionary<long, GameCore.HotUpdate.Battle.Logic.ItemData>> oc,
+        long owner, HashSet<(int, int, int)> seen, List<(int, int, int, GameCore.HotUpdate.Battle.Logic.ItemData)> order)
+    {
+        if (owner <= 0) return;
+        Il2CppSystem.Collections.Generic.Dictionary<long, GameCore.HotUpdate.Battle.Logic.ItemData> inner = null;
+        try { if (!oc.TryGetValue(owner, out inner)) return; } catch { return; }
+        if (inner == null) return;
+        try
+        {
+            foreach (var pair in inner) AddSample(pair.Value, seen, order);
+        }
+        catch { }
+    }
+
+    private static void AddSample(
+        GameCore.HotUpdate.Battle.Logic.ItemData it,
+        HashSet<(int, int, int)> seen,
+        List<(int, int, int, GameCore.HotUpdate.Battle.Logic.ItemData)> order)
+    {
+        if (it == null) return;
+        int cfg = 0, ut = 0, mt = 0;
+        try { cfg = it.ItemConfigId; } catch { }
+        try { ut = it.UseTimes; } catch { }
+        try { mt = it.MaxUseTimes; } catch { }
+        if (cfg <= 0) return;
+        var k = (cfg, mt > 0 ? Math.Max(1, ut) : 0, mt);
+        if (seen.Add(k)) order.Add((k.Item1, k.Item2, k.Item3, it));
     }
 
     /// <summary>容器显示名：T7 接线——RailCommands.LoadNames()（cerail_names.json 改名持久化）优先，契约名兜底。</summary>
@@ -1147,19 +1208,42 @@ internal static class RailData
                 try { id = it.InstanceId; } catch { }
                 if (id <= 0) return; // findings §7：物品唯一 id = ItemData.InstanceId（无 LogicId 字段）
                 try { cfg = it.ItemConfigId; count = it.ItemCount; timeLeft = it.TimeLeft; polluted = it.Polluted; } catch { }
+
+                GameCore.HotUpdate.Config_Item ic = null;
+                if (flt != null && flt.Drop)
+                {
+                    if (flt.IsLogistics && !LogisticsGlist.RowKeep(cfg)) return;
+                    if (flt.BasketCats != null)
+                    {
+                        try { itemDict?.TryGetValue(cfg, out ic); } catch { }
+                        int cat = 0;
+                        try { cat = ic?.Category ?? 0; } catch { }
+                        if (!flt.BasketCats.Contains(cat)) return;
+                    }
+                }
+
                 try { w = it.ItemSize.x; h = it.ItemSize.y; } catch { }
                 if (w <= 0) w = 1;
                 if (h <= 0) h = 1;
 
-                GameCore.HotUpdate.Config_Item ic = null;
-                try { itemDict?.TryGetValue(cfg, out ic); } catch { }
-                int life = 0, orig = 0;
-                try { life = ic?.Life ?? 0; } catch { }
-                try { orig = it.OriginalTimeLeft; } catch { }
-                int flags = ItemFlags(life, timeLeft, orig, polluted);
-
-                // 缺陷单#1：逐叠排序数值（RailSortMath=ProjectCook 口径；任一环失败该维 null）
-                var nums = RailSortMath.Of(it, ic, tradeScene, nowHours);
+                if (ic == null) try { itemDict?.TryGetValue(cfg, out ic); } catch { }
+                bool isLog = flt != null && flt.IsLogistics;
+                int flags = 0;
+                RailSortMath.Numbers nums;
+                if (isLog)
+                {
+                    int? tv = null;
+                    try { if (ic != null && ic.TradeValue > 0) tv = ic.TradeValue * Math.Max(1, count); } catch { }
+                    nums = new RailSortMath.Numbers { Trade = tv };
+                }
+                else
+                {
+                    int life = 0, orig = 0;
+                    try { life = ic?.Life ?? 0; } catch { }
+                    try { orig = it.OriginalTimeLeft; } catch { }
+                    flags = ItemFlags(life, timeLeft, orig, polluted);
+                    nums = RailSortMath.Of(it, ic, tradeScene, nowHours);
+                }
 
                 // glist（v1.9.0 批改#1 三追）：attrSig=随机词条签名（**原始 InstanceVD**）——合并键
                 // =物品名+attrSig 的唯一属性依据。剥掉一切瞬态：使用次数（s 值乘了 UseTimes，随吃
@@ -1192,6 +1276,10 @@ internal static class RailData
                         int cat = 0;
                         try { cat = ic?.Category ?? 0; } catch { }
                         keep = flt.BasketCats.Contains(cat);
+                    }
+                    else if (flt.IsLogistics)
+                    {
+                        keep = LogisticsGlist.RowKeep(cfg);
                     }
                     else
                     {

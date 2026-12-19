@@ -1022,7 +1022,7 @@ internal static class RailUi
             GlistAnyPageActive(layer, _gkDyeKeys) ||
             GlistAnyPageActive(layer, _gkHeaterKeys) ||
             GlistAnyPageActive(layer, _gkFuelGenKeys) ||
-            (BasketGlist.LiveFast() && GlistAnyPageActive(layer, _gkBasketKeys)) ||
+            ((BasketGlist.LiveFast() || LogisticsGlist.LiveFast()) && GlistAnyPageActive(layer, _gkBasketKeys)) ||
             GlistAnyPageActive(layer, _gkRatKeys) ||
             GlistAnyPageActive(layer, _gkBrewKeys); /* 六 glist 页恒开（2026-11-16 开关退役批）；篮子=篮子态直读 */
         if (active)

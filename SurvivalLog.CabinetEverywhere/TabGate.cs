@@ -113,6 +113,13 @@ internal static class TabGate
             if (ctx.FuelTagId != 0 && Array.IndexOf(inst.TagIds, ctx.FuelTagId) >= 0) return Verdict.Keep;
             return Verdict.Remove;
         }
+        if (view == "FoodOnly")
+        {
+            if (inst.Kind == 'f') return Verdict.Keep;
+            foreach (var tid in inst.TagIds)
+                if (ctx.IsFood(tid)) return Verdict.Keep;
+            return Verdict.Remove;
+        }
         if (view == "Material")
         {
             if (inst.Kind == 'f') return Verdict.Remove;

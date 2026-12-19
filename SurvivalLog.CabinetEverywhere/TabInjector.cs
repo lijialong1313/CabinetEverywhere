@@ -47,6 +47,7 @@ internal static class TabInjector
 
     // interop 侧的 UI 类型（IsUIActive/GetStateByUI 参数为 Il2CppSystem.Type）
     private static readonly Il2CppSystem.Type CookingType = Il2CppInterop.Runtime.Il2CppType.From(typeof(WebUI_Cooking));
+    private static readonly Il2CppSystem.Type HusbandryType = Il2CppInterop.Runtime.Il2CppType.From(typeof(WebUI_Husbandry));
     private static readonly Il2CppSystem.Type RatCageType = Il2CppInterop.Runtime.Il2CppType.From(typeof(WebUI_RatCage));
     private static readonly Il2CppSystem.Type BrewType = Il2CppInterop.Runtime.Il2CppType.From(typeof(WebUI_Brew));
     private static readonly Il2CppSystem.Type DyeType = Il2CppInterop.Runtime.Il2CppType.From(typeof(WebUI_Dye));
@@ -57,6 +58,7 @@ internal static class TabInjector
     internal static string PageKeyOfScene(string sceneKey) => sceneKey switch
     {
         "Cooking" => "cooking",
+        "Husbandry" => "husbandry",
         "RatCage" => "ratcage",
         "BrewPanel" => "brew",
         "DyePanel" => "dye",
@@ -102,6 +104,7 @@ internal static class TabInjector
 
             if (CabinetEverywherePlugin.EnableCooking.Value)
                 PollCooking(rus);
+            PollHusbandry(rus);
             PollGlistTrim(rus); /* glist 三页收窄不受 EnableCooking 门（页签退役收尾，恒跑） */
         }
         catch (Exception e)
@@ -133,6 +136,8 @@ internal static class TabInjector
 
             if (CabinetEverywherePlugin.EnableCooking.Value && JustOpened(rus, CookingType, "cooking"))
                 PollCooking(rus);
+            if (JustOpened(rus, HusbandryType, "husbandry"))
+                PollHusbandry(rus);
             if (JustOpened(rus, RatCageType, "ratcage")) PollGlistTrimOne(rus, RatCageType, "ratcage", "老鼠笼");
             if (JustOpened(rus, BrewType, "brew")) PollGlistTrimOne(rus, BrewType, "brew", "酿酒桶");
             if (JustOpened(rus, DyeType, "dye")) PollGlistTrimOne(rus, DyeType, "dye", "染料桶");
@@ -151,13 +156,75 @@ internal static class TabInjector
         return SafeActive(rus, t); /* 从未开过（恒 false 自然空转）/刚开翻转帧/数组未建——命中 */
     }
 
+    private static bool _openHooksInstalled;
+
+    internal static void InstallOpenHooks()
+    {
+        if (_openHooksInstalled) return;
+        try
+        {
+            var h = new HarmonyLib.Harmony("com.local.survivallog.cabineteverywhere.tabopen");
+            int patched = 0;
+            var mCook = HarmonyLib.AccessTools.Method(typeof(Reducer_Web_Cooking), "RA_Open");
+            if (mCook != null)
+            {
+                h.Patch(mCook, postfix: new HarmonyLib.HarmonyMethod(typeof(TabInjector), nameof(OnCookingOpenPostfix)));
+                patched++;
+            }
+            var mHusb = HarmonyLib.AccessTools.Method(typeof(Reducer_Web_Husbandry), "RA_Open");
+            if (mHusb != null)
+            {
+                h.Patch(mHusb, postfix: new HarmonyLib.HarmonyMethod(typeof(TabInjector), nameof(OnHusbandryOpenPostfix)));
+                patched++;
+            }
+            _openHooksInstalled = patched > 0;
+            CabinetEverywherePlugin.Log.LogInfo($"[CabinetEverywhere] 开页预注入钩已挂 {patched}/2（Cooking/Husbandry 首包带出，省二次整页渲染）");
+        }
+        catch (Exception e)
+        {
+            WarnOnce("openhook", "开页预注入钩安装失败: " + e.Message);
+        }
+    }
+
+    private static void OnCookingOpenPostfix()
+    {
+        try
+        {
+            if (CabinetEverywherePlugin.Enabled != null && !CabinetEverywherePlugin.Enabled.Value) return;
+            if (!CabinetEverywherePlugin.EnableCooking.Value) return;
+            if (!GameCore.HotUpdate.BaseSingleton<ReduxUISystem>.IsInstanceCreated) return;
+            var rus = GameCore.HotUpdate.BaseSingleton<ReduxUISystem>.Instance;
+            if (rus == null) return;
+            InjectCookingTabs(rus, allowRepush: false);
+        }
+        catch (Exception e) { WarnOnce("openhook:cook", "烹饪开页预注入异常: " + e.Message); }
+    }
+
+    private static void OnHusbandryOpenPostfix()
+    {
+        try
+        {
+            if (CabinetEverywherePlugin.Enabled != null && !CabinetEverywherePlugin.Enabled.Value) return;
+            if (!GameCore.HotUpdate.BaseSingleton<ReduxUISystem>.IsInstanceCreated) return;
+            var rus = GameCore.HotUpdate.BaseSingleton<ReduxUISystem>.Instance;
+            if (rus == null) return;
+            InjectHusbandryTabs(rus, allowRepush: false);
+        }
+        catch (Exception e) { WarnOnce("openhook:husb", "饲养开页预注入异常: " + e.Message); }
+    }
+
     // ---- 烹饪 ----
     private static void PollCooking(GameCore.HotUpdate.ReduxUI.ReduxUISystem rus)
     {
         var s = Session("cooking");
         bool active = SafeActive(rus, CookingType);
         if (!active) { s.WasActive = false; s.Pending = false; return; }
+        InjectCookingTabs(rus, allowRepush: true);
+    }
 
+    private static void InjectCookingTabs(GameCore.HotUpdate.ReduxUI.ReduxUISystem rus, bool allowRepush)
+    {
+        var s = Session("cooking");
         if (!s.WasActive) { s.WasActive = true; s.Injected.Clear(); }
         var st = rus.GetStateByUI(CookingType)?.TryCast<State_Web_Cooking>();
         var tabs = st?.BagTabs;
@@ -180,7 +247,49 @@ internal static class TabInjector
                 tabs.Add(tab);
             });
         int removed = RemoveUndesired(s, tabs, t => t?.OwnerId?.Value ?? 0, ActiveOwner(st), view, ctx);
-        if (added > 0 | removed > 0 | ApplyOrder(tabs, t => t?.OwnerId?.Value ?? 0, "cooking")) Repush(rus, CookingType);
+        bool reordered = ApplyOrder(tabs, t => t?.OwnerId?.Value ?? 0, "cooking");
+        if (allowRepush && (added > 0 | removed > 0 | reordered)) Repush(rus, CookingType);
+    }
+
+    private static void PollHusbandry(GameCore.HotUpdate.ReduxUI.ReduxUISystem rus)
+    {
+        var s = Session("husbandry");
+        bool active = SafeActive(rus, HusbandryType);
+        if (!active) { s.WasActive = false; s.Pending = false; return; }
+        InjectHusbandryTabs(rus, allowRepush: true);
+    }
+
+    private static void InjectHusbandryTabs(GameCore.HotUpdate.ReduxUI.ReduxUISystem rus, bool allowRepush)
+    {
+        var s = Session("husbandry");
+        if (!s.WasActive)
+        {
+            s.WasActive = true;
+            s.Injected.Clear();
+            if (CabinetCatalog.Stale || CabinetCatalog.HomeInstances.Count == 0)
+                CabinetCatalog.RefreshHomeInstances();
+        }
+        var st = rus.GetStateByUI(HusbandryType)?.TryCast<State_Web_Husbandry>();
+        var tabs = st?.BagTabs;
+        if (tabs == null || tabs.Count == 0) { s.Pending = true; return; }
+        s.Pending = false;
+
+        string view = (CabinetEverywherePlugin.FilterEnable == null || CabinetEverywherePlugin.FilterEnable.Value) ? "FoodOnly" : "Browser";
+        var ctx = TabGate.TagCtx.Build();
+        var have = CollectOwners(tabs, t => t?.OwnerId?.Value ?? 0);
+        var added = AddMissing("饲养", s, have, tabs.Count, Injectable(view, ctx),
+            (ownerId, name, index) =>
+            {
+                var tab = new Data_Web_Husbandry_BagTab();
+                tab.Index = index;
+                tab.OwnerId = new R3.ReactiveProperty<long>(ownerId);
+                tab.Name = new R3.ReactiveProperty<string>(name);
+                tab.Locked = new R3.ReactiveProperty<bool>(false);
+                tabs.Add(tab);
+            });
+        int removed = RemoveUndesired(s, tabs, t => t?.OwnerId?.Value ?? 0, ActiveOwner(st), view, ctx);
+        bool reordered = ApplyOrder(tabs, t => t?.OwnerId?.Value ?? 0, "husbandry");
+        if (allowRepush && (added > 0 | removed > 0 | reordered)) Repush(rus, HusbandryType);
     }
 
     // ---- glist 三页数组收窄（2026-11-16 页签退役收尾；类头注释二次段取证）----
@@ -264,6 +373,7 @@ internal static class TabInjector
 
     // bag 族状态同构（dump.cs：BagOwnerId=ReactiveProperty<long>，active 容器）——重载小面
     private static long ActiveOwner(State_Web_Cooking st) { try { return st?.BagOwnerId?.Value ?? 0; } catch { return 0; } }
+    private static long ActiveOwner(State_Web_Husbandry st) { try { return st?.BagOwnerId?.Value ?? 0; } catch { return 0; } }
 
     /// <summary>
     /// v1.8.7 T2：移出数组里视图不匹配的原生条目（活动页签跳过——防官方 active 错位，
@@ -309,6 +419,20 @@ internal static class TabInjector
             GameCore.HotUpdate.ReduxUI.WebUIVm vm = null;
             if (layer != null && layer.GetWebUI(uiType, out vm) && vm != null)
             {
+                var hvm = vm.TryCast<WebUI_Husbandry>();
+                if (hvm != null && hvm._BagMsg != null)
+                {
+                    hvm._BagMsg.WaitForSend = true;
+                    vm.OnMsgChange();
+                    return;
+                }
+                var cvm = vm.TryCast<WebUI_Cooking>();
+                if (cvm != null && cvm._BagMsg != null)
+                {
+                    cvm._BagMsg.WaitForSend = true;
+                    vm.OnMsgChange();
+                    return;
+                }
                 vm.MarkAllMsgDirty();
                 vm.OnMsgChange();
             }

@@ -261,6 +261,7 @@ internal static class RailCommands
             case "switchBag": OpSwitchBag(c); break; // 九验收：柜签=官方背包数据切换（官方网格/拖拽/详情/悬浮全原生，见 OpSwitchBag 注释）
             case "refreshBag": OpRefreshBag(); break; // glist 批改#9：格子态官方刷新杠杆（switchBag 同值守卫早退不覆盖——见 OpRefreshBag 注释）
             case "basketPut": OpBasketPut(c); break; // 篮子救援 glist：右键 1 件直放篮子（最终入篮=官方快转动作，见 OpBasketPut 注释）
+            case "logisticsPut": OpLogisticsPut(c); break;
             case "slotFeed": OpSlotFeed(c); break; // glist 柜源右键一步直达（brew/dye/rat 三页官方 ItemClick/MouseAdd 直发，见 OpSlotFeed 注释）
             case "storeAll": OpStoreAll(c); break;
             case "storeAbort": AbortStoreTask(); break; // 玩家 ✕ 关进度弹窗：中止剩余搬运（B 款可关闭批）
@@ -954,6 +955,156 @@ internal static class RailCommands
         }
     }
 
+    private static void OpLogisticsPut(Cmd c)
+    {
+        var st = BasketGlist.State();
+        long boxOwner = 0;
+        try { boxOwner = st?.OwnerIdRP_B?.Value ?? 0; } catch { }
+        bool isBox = false;
+        try { isBox = st != null && st.IsDualBag && st.IsLogisticsBox_B != null && st.IsLogisticsBox_B.Value; } catch { }
+        if (!isBox || boxOwner <= 0) { WarnOnce("logisticsput:nobox", "logisticsPut 丢弃：军用物资箱态不在场"); return; }
+
+        long bag = RailData.BagOwner();
+        var im = RailData.ItemMgr();
+        if (bag <= 0 || im == null) { RailData.MarkFeedFail("noitem"); return; }
+
+        bool fromBag = c.Owner == bag;
+        if (!fromBag && !Whitelisted(c.Owner))
+        {
+            CabinetEverywherePlugin.Log.LogWarning($"[CERail] logisticsPut 丢弃：owner={c.Owner} 不在白名单（红线2）");
+            return;
+        }
+        var srcInner = OwnerItems(im, c.Owner);
+        var src = ItemOf(srcInner, c.Item);
+        if (src == null && c.Owner == RailGround.OwnerId) src = RailGround.FindItem(c.Item);
+        if (src == null) { RailData.MarkFeedFail("noitem"); return; }
+
+        int cfgId = 0;
+        try { cfgId = src.ItemConfigId; } catch { }
+        bool isNeed = c.Ev == "need";
+        if (isNeed)
+        {
+            if (LogisticsGlist.NeedRoom(cfgId) <= 0) { RailData.MarkFeedFail("full"); return; }
+        }
+        else
+        {
+            GameCore.HotUpdate.Config_Item ic = null;
+            try { RailData.ItemDict()?.TryGetValue(cfgId, out ic); } catch { }
+            bool accepted = false;
+            try { accepted = ic != null && GameCore.HotUpdate.Battle.Logic.LogisticsManager.IsBoxAccepted(ic); } catch { }
+            if (!accepted) { RailData.MarkFeedFail("forbid"); return; }
+        }
+
+        long pieceId = StageOneInBag(im, c.Owner, c.Item, cfgId, bag, fromBag, src, srcInner);
+        if (pieceId <= 0) return;
+
+        try
+        {
+            if (isNeed) GameCore.HotUpdate.ReduxUI.Ac_BackpackUI_LogisticsNeedPut.SendAction(pieceId);
+            else GameCore.HotUpdate.ReduxUI.Ac_BackpackUI_QuickTransferItem.SendAction(pieceId);
+        }
+        catch (Exception e)
+        {
+            RailData.MarkFeedFail("nomove");
+            WarnOnce("logisticsput:send", "logisticsPut 发送失败: " + e.Message);
+        }
+    }
+
+    private static long StageOneInBag(
+        GameCore.HotUpdate.Battle.Logic.ItemManager im,
+        long fromOwner, long itemId, int cfgId, long bag, bool fromBag,
+        GameCore.HotUpdate.Battle.Logic.ItemData src,
+        Il2CppSystem.Collections.Generic.Dictionary<long, GameCore.HotUpdate.Battle.Logic.ItemData> srcInner)
+    {
+        static long TrySplit(GameCore.HotUpdate.Battle.Logic.ItemManager mgr, long id)
+        {
+            try { var sp = mgr.SplitItem(id, 1); return sp?.InstanceId ?? 0; }
+            catch { return 0; }
+        }
+
+        if (fromOwner == RailGround.OwnerId)
+        {
+            if (RailGround.TakeToBag(new List<long> { itemId }, bag, true) <= 0)
+            {
+                RailData.MarkFeedFail("bagfull");
+                return 0;
+            }
+            var bagInnerG = OwnerItems(im, bag);
+            long pieceG = 0;
+            if (ItemOf(bagInnerG, itemId) != null) pieceG = itemId;
+            if (pieceG <= 0 && bagInnerG != null)
+            {
+                try
+                {
+                    foreach (var pair in bagInnerG)
+                    {
+                        var it2 = pair.Value;
+                        if (it2 == null) continue;
+                        int bc = 0;
+                        try { bc = it2.ItemConfigId; } catch { }
+                        if (bc == cfgId) { try { pieceG = it2.InstanceId; } catch { } break; }
+                    }
+                }
+                catch { }
+            }
+            if (pieceG <= 0) { RailData.MarkFeedFail("noitem"); return 0; }
+            int cntG = 0;
+            try { cntG = ItemOf(bagInnerG, pieceG)?.ItemCount ?? 0; } catch { }
+            if (cntG > 1) { var sp = TrySplit(im, pieceG); if (sp > 0) pieceG = sp; }
+            return pieceG;
+        }
+
+        if (fromBag)
+        {
+            int srcCount = 0;
+            try { srcCount = src.ItemCount; } catch { }
+            long pieceId = itemId;
+            if (srcCount > 1)
+            {
+                var split = TrySplit(im, itemId);
+                if (split > 0) pieceId = split;
+            }
+            return pieceId;
+        }
+
+        var batch = new Il2CppSystem.Collections.Generic.List<long>();
+        AddTakeOne(im, srcInner, itemId, batch);
+        if (batch.Count == 0) { RailData.MarkFeedFail("noitem"); return 0; }
+        int moved = im.TryQuickMoveItems(batch, fromOwner, bag, SilentQuickMove, false);
+        if (moved <= 0)
+        {
+            bool stillInCabinet = ItemOf(OwnerItems(im, fromOwner), itemId) != null;
+            RailData.MarkFeedFail(stillInCabinet ? "bagfull" : "noitem");
+            return 0;
+        }
+        var bagInner = OwnerItems(im, bag);
+        long target = 0;
+        if (ItemOf(bagInner, batch[0]) != null) target = batch[0];
+        if (target <= 0 && bagInner != null)
+        {
+            foreach (var pair in bagInner)
+            {
+                var it = pair.Value;
+                if (it == null) continue;
+                int bc = 0;
+                try { bc = it.ItemConfigId; } catch { }
+                if (bc == cfgId) { try { target = it.InstanceId; } catch { } break; }
+            }
+            if (target > 0)
+            {
+                int mergedCount = 0;
+                try { mergedCount = ItemOf(bagInner, target)?.ItemCount ?? 0; } catch { }
+                if (mergedCount > 1)
+                {
+                    var split = TrySplit(im, target);
+                    if (split > 0) target = split;
+                }
+            }
+        }
+        if (target <= 0) { RailData.MarkFeedFail("noitem"); return 0; }
+        return target;
+    }
+
     /// <summary>
     /// slotFeed{owner,item,ev}（glist 柜源右键一步直达，2026-11-14 作者令「不经背包中转」二改）：
     /// item 路径=官方事件 EnumNotify_ItemBag.QuickMoveItem(3026) 直发 (itemId, fromOwner=源柜/背包,
@@ -1558,6 +1709,7 @@ internal static class RailCommands
         try { ok = comp.SetRule(ruleArg); } // 空数组=清标签（红线5 允许）
         catch (Exception e) { WarnOnce("setTags:call", "SetRule 调用异常: " + e.Message); return; }
 
+        if (ok) CabinetCatalog.MarkStale();
         RailData.RefreshMeta(); // 新 TagIds 进 _ctn 行，立即随 ForceRepublish 回推
     }
 
