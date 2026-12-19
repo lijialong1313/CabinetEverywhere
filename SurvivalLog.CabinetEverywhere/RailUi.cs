@@ -719,13 +719,24 @@ internal static class RailUi
     /// 缺口归零时记一行恢复（断流窗口长度由此可从日志读出）。
     /// 2026-11-29 回调瘦身：推送无回调、无回执，缺口改由探针确认账本产生（PushIfDue 头注）——
     /// 命中=无回调通道连续丢弃，只告警 + ForceRepublish，不切回带回调（作者裁定：回退意义不大）。
+    /// 【fork 补丁 2026-12-19（重连退避+重建自愈）】两处增补：
+    ///   ① 退避——连续第 4 次命中起停 ForceRepublish：renderer 卡死/已死但未重建时，旧行为
+    ///     每 10s 把全量 rail JSON（~130KB 分片）继续塞进不消费的 IPC 通道，正是 Chromium
+    ///     子进程内存单调增长与 DPC 风暴的 C# 侧放大器。数据真变化时 PushIfDue 签名门照常
+    ///     走正常推送，本退避只停「无新数据下的强推压力」；JS 心跳 ping 恢复到达即解除。
+    ///   ② 自愈——每次命中顺带复位 _bootstrapLive/_lastInjMs：bridge 模式下 InjectBootstrap
+    ///     靠 JS sentinel(OnRootReloaded) 复位，而浏览器进程崩溃后游戏重建 WebView 的新文档
+    ///     不含 mod 脚本、sentinel 永不到达 → 注入判活假死、功能失联到重启。盲重注安全
+    ///     （bootstrap IIFE 幂等：window.__CERAIL__ 在则直接早退），10s 一剂 86KB 可忽略。
     /// </summary>
+    private static int _watchdogMiss;
     private static void PushWatchdog()
     {
         long gap = System.Threading.Interlocked.Read(ref _pushSent) - System.Threading.Interlocked.Read(ref _pushAcked);
         long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond;
         if (gap <= 0)
         {
+            _watchdogMiss = 0;
             if (_watchdogTripped)
             {
                 _watchdogTripped = false;
@@ -738,9 +749,24 @@ internal static class RailUi
         _watchdogTripped = true;
         if (now - _lastWatchdogLog < 10) return;
         _lastWatchdogLog = now;
-        CabinetEverywherePlugin.Log?.LogWarning(
-            $"[CERail] 推送送达缺口 {gap}（已发 {_pushSent}/确认 {_pushAcked}，距最近确认 {now - lastAck}s）——无回调通道疑似丢弃，ForceRepublish 维持重发");
-        RailData.ForceRepublish();
+        _watchdogMiss++;
+        // 自愈重注（不随退避停——退避后这是唯一的复活通道）
+        if (_bootstrapLive)
+        {
+            _bootstrapLive = false;
+            _lastInjMs = 0;
+        }
+        if (_watchdogMiss <= 3)
+        {
+            CabinetEverywherePlugin.Log?.LogWarning(
+                $"[CERail] 推送送达缺口 {gap}（已发 {_pushSent}/确认 {_pushAcked}，距最近确认 {now - lastAck}s）——无回调通道疑似丢弃，ForceRepublish 维持重发 + 复位重注");
+            RailData.ForceRepublish();
+        }
+        else if (_watchdogMiss == 4)
+        {
+            CabinetEverywherePlugin.Log?.LogWarning(
+                "[CERail] 推送通道持续丢弃——已退避停强推（防浏览器进程积压；数据变化仍正常推送，仅保留复位重注自愈）");
+        }
     }
 
     /// <summary>

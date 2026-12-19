@@ -4,7 +4,10 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>SurvivalLog.CabinetEverywhere</AssemblyName>
     <RootNamespace>SurvivalLog.CabinetEverywhere</RootNamespace>
-    <Version>2.5.0</Version>
+    <Version>2.5.1</Version>
+    <!-- fork 本地构建：游戏安装目录可覆盖（作者机默认 SteamLibrary；构建机不同时
+         dotnet build -p:GameDir="D:\path\to\game" 即可，不改仓库默认值） -->
+    <GameDir Condition="'$(GameDir)' == ''">E:\SteamLibrary\steamapps\common\Survival Log</GameDir>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <DebugType>embedded</DebugType>
@@ -16,7 +19,8 @@
 
   <ItemGroup>
     <Compile Include="../ModShared/BagTableRw.cs" />
-    <Compile Include="../ModShared/WelcomeTip.cs" />
+    <!-- fork 补丁（2026-12-19 用户要求）：不再编译 WelcomeTip 署名气泡；
+         运行期由 AdSilencer.cs 静默其余套件 mod 的同款气泡 -->
     <!-- design-proto 原型区自 2026-11-15 cookfx 起含 .cs spike（含其 obj 生成物），防被本工程
          **/*.cs 全局 glob 吞入编译（CS0579 特性重复实锤）——原型区永不入主工程编译 -->
     <Compile Remove="design-proto/**" />
@@ -30,52 +34,52 @@
 
   <ItemGroup>
     <Reference Include="0Harmony">
-      <HintPath>E:/SteamLibrary/steamapps/common/Survival Log/BepInEx/core/0Harmony.dll</HintPath>
+      <HintPath>$(GameDir)/BepInEx/core/0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="BepInEx.Core">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\core\BepInEx.Core.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\core\BepInEx.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="BepInEx.Unity.IL2CPP">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\core\BepInEx.Unity.IL2CPP.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Il2CppInterop.Runtime">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\core\Il2CppInterop.Runtime.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\core\Il2CppInterop.Runtime.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Il2Cppmscorlib">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Il2CppSystem.Core">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\interop\Il2CppSystem.Core.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\interop\Il2CppSystem.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="HotUpdate">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\interop\HotUpdate.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\interop\HotUpdate.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Vuplex.WebView">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\interop\Vuplex.WebView.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\interop\Vuplex.WebView.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="R3">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\interop\R3.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\interop\R3.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="ObservableCollections">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\interop\ObservableCollections.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\interop\ObservableCollections.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
-      <HintPath>E:\SteamLibrary\steamapps\common\Survival Log\BepInEx\interop\UnityEngine.CoreModule.dll</HintPath>
+      <HintPath>$(GameDir)\BepInEx\interop\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <!-- glist 键盘门（批改#5）：Input/IMECompositionMode 在 InputLegacyModule（PlanPick 同源引用） -->
     <Reference Include="UnityEngine.InputLegacyModule">
-      <HintPath>E:/SteamLibrary/steamapps/common/Survival Log/BepInEx/interop/UnityEngine.InputLegacyModule.dll</HintPath>
+      <HintPath>$(GameDir)/BepInEx/interop/UnityEngine.InputLegacyModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

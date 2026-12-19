@@ -40,7 +40,7 @@ public sealed class CabinetEverywherePlugin : BasePlugin
 {
     public const string Guid = "com.local.survivallog.cabineteverywhere";
     public const string Name = "更好的储物系统";  // 2026-11-07 作者令正式更名（原 CabinetEverywhere/储藏柜直达）；GUID/dll/cfg 文件名保持稳定=配置与套件管线零迁移
-    public const string Version = "2.5.0";
+    public const string Version = "2.5.1";
 
     internal static new ManualLogSource Log;
 
@@ -226,7 +226,10 @@ public sealed class CabinetEverywherePlugin : BasePlugin
                     "，页签注入=烹饪(" + EnableCooking.Value + ")，glist 六页恒开（鼠/酿/染/暖炉/发电机/篮子）");
         Log.LogInfo("[CERail] 通道模式：推送/注入/进度走双参无回调 (js, null)，JS→C# " +
                     (RailBridge.Installed ? "走 vuplex.postMessage 主动通知（零轮询）" : "降级回 0.5s 轮询"));
-        SurvivalLog.ModShared.WelcomeTip.Install(Log);
+        // fork 补丁（2026-12-19）：原版此处挂 ModShared.WelcomeTip 署名气泡（每次进档弹
+        // 「MOD作者Night免费分享…」广告条）——按用户要求移除自身挂载，并挂 AdSilencer
+        // 拦截其余套件 mod 内嵌的同款署名气泡（两条官方气泡通道前缀过滤）。
+        AdSilencer.Install();
 
         // 袋刷新帧尾合并（一次做一次算）：默认行为
         RefreshCoalescer.Install();

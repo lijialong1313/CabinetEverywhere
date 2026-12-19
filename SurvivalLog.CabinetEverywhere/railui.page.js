@@ -96,7 +96,21 @@
                                                              不参与 C# 入库路由，见 T5 fix-2）
    （v1.8.0 的 take/put 单件 op 随自绘格右键语义退役——JS 不再发出；C# 执行器保留无害。） */
 (function () {
-  if (window.__CERAIL__) return; /* 幂等：C# 重复注入 / 页面重复引脚本只生效一次 */
+  if (window.__CERAIL__) {
+     /* fork 补丁（2026-12-19 重建自愈配套）：幂等早退也必须回报 ready——C# watchdog 复位
+        _bootstrapLive 重注本脚本时，若存活页早退不回报，bridge 模式下 _bootstrapLive 永假
+        → 每秒盲注 86KB 死循环。直发 vuplex.postMessage（不走 postVuplex——_vpQ/__CERAIL_PUSH__
+        在其后语句才初始化，hoist 只给 undefined）；vuplex 未就绪则等 vuplexready 一次性补发。 */
+     try {
+       if (window.vuplex && typeof window.vuplex.postMessage === 'function')
+         window.vuplex.postMessage('__CERAIL__:ready');
+       else if (typeof window.addEventListener === 'function')
+         window.addEventListener('vuplexready', function () {
+           try { window.vuplex && typeof window.vuplex.postMessage === 'function' && window.vuplex.postMessage('__CERAIL__:ready'); } catch (e) { }
+         }, { once: true });
+     } catch (e) { }
+     return; /* 幂等：C# 重复注入 / 页面重复引脚本只生效一次 */
+   }
 
   /* 版式常量（同原型）：428px 侧栏内 10×34px + 9×6px = 394px 恰好铺满。
      所有容器一律 10 列，扩容只增加行数（纵向滚动）。 */
@@ -5189,9 +5203,21 @@
       if (!f.doc && !attachFrame(f)) continue;
       ensureMountedFrame(f);
     }
-    for (var j = FRAMES.length - 1; j >= 0; j--) { /* 已移除的 iframe：清状态防泄漏（tagfilter scanFrames 同款） */
-      if (!FRAMES[j].el.isConnected) {
-        if (FRAMES[j].mo) { try { FRAMES[j].mo.disconnect(); } catch (e) { } }
+    for (var j = FRAMES.length - 1; j >= 0; j--) { /* 已移除的 iframe：清状态防泄漏（tagfilter scanFrames 同款）
+      fork 补丁（2026-12-19 内存驻留修复）：旧版只 disconnect mo——badgeMO/lgTabMO 引用、
+      TABS/DEADHOST 里该场景键的脱文档节点与页签缓存全部残留，跨场景往返一次积一份死文档树
+      （WebView 子进程内存单调增长的页面侧主嫌）。补齐与「(重)载换文档」分支同款的全套作废，
+      并断开 f 自身对旧文档/元素的引用，splice 后整链可被 GC。 */
+      var fj = FRAMES[j];
+      if (!fj.el.isConnected) {
+        if (fj.mo) { try { fj.mo.disconnect(); } catch (e) { } fj.mo = null; }
+        if (fj.badgeMO) { try { fj.badgeMO.disconnect(); } catch (e) { } fj.badgeMO = null; }
+        if (fj.lgTabMO) { try { fj.lgTabMO.disconnect(); } catch (e) { } fj.lgTabMO = null; }
+        if (fj.key) {
+          if (TABS[fj.key]) delete TABS[fj.key];
+          DEADHOST[fj.key] = null;
+        }
+        fj.doc = null; fj.el = null;
         FRAMES.splice(j, 1);
       }
     }
