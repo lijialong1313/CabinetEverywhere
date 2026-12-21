@@ -4,7 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>SurvivalLog.CabinetEverywhere</AssemblyName>
     <RootNamespace>SurvivalLog.CabinetEverywhere</RootNamespace>
-    <Version>2.5.1</Version>
+    <Version>2.5.2</Version>
     <!-- fork 本地构建：游戏安装目录可覆盖（作者机默认 SteamLibrary；构建机不同时
          dotnet build -p:GameDir="D:\path\to\game" 即可，不改仓库默认值） -->
     <GameDir Condition="'$(GameDir)' == ''">E:\SteamLibrary\steamapps\common\Survival Log</GameDir>
